@@ -1102,7 +1102,7 @@ with tab_track:
 
     st.header("Season tracker: prediction vs actual")
     if IS_HOME:
-        tracking_page.render(st, cfg["league"]["nba_season"], state)
+        tracking_page.render(st, cfg["league"]["nba_season"], state, ME)
     else:
         st.info("The season tracker freezes each week's prediction the morning before the week starts, then "
                 "scores it against the result: an honest record of how the model did. It needs a place to keep "

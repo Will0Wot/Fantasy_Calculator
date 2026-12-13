@@ -144,8 +144,12 @@ the commands. One-time setup: [`discord-bot/README.md`](discord-bot/README.md).
 `.github/workflows/track.yml` runs `tradecalc track` every morning on GitHub Actions (9:17 AM ET,
 before any tip-off) and commits `tracking/<season>/matchups.csv`, `players.csv` and `standings.csv`.
 Predictions made before a week starts are frozen; results are filled in when the week ends. The app's
-**📈 Season tracker** tab shows the standings next to the record each team was supposed to have (a win for every
-week it was favored), every week that went against the odds, the running scorecard, and downloads everything as
-one Excel workbook.
+**📈 Season tracker** tab has two views:
+- **🎯 Team scorecard:** any team's weeks, projected against actual. Click a week to see it player by player: each
+  player's gap, split into games (missed or extra) and points per game, plus the outliers. It also shows the
+  season as a player-by-week heatmap and how the team compares with the league.
+- **🏆 Whole league:** the standings next to the record each team was supposed to have (a win for every week it was
+  favored), every week that went against the odds, and the running scorecard. It downloads everything as one Excel
+  workbook.
 Run it by hand from the repo's Actions tab ("Run workflow") or locally with `tradecalc track`.
 
