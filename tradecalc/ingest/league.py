@@ -65,7 +65,7 @@ class LeagueData:
     teams: dict[int, Team]
     players: dict[int, Player]          # rostered + top free agents
     matchups: list[dict]                # {"week", "home", "away"}
-    pro_games: list[dict]               # {"game_id", "date", "scoring_period", "home", "away"}
+    pro_games: list[dict]               # {"game_id", "date", "tip" (epoch ms), "scoring_period", "home", "away"}
     pro_teams: dict[int, str]           # ESPN pro team id -> abbrev
     first_day: date                     # date of scoring period 1
     meta: object = None                 # platforms.base.LeagueSettings (None: the NBA alone, no league)
@@ -194,6 +194,7 @@ def pro_schedule(client: EspnClient, force=False) -> tuple[dict[int, str], list[
                 games.append({
                     "game_id": g["id"],
                     "date": datetime.fromtimestamp(g["date"] / 1000, ET).date(),
+                    "tip": int(g["date"]),             # tip-off, epoch milliseconds (the phone app's live court)
                     "scoring_period": int(sp),
                     "home": pro_teams[g["homeProTeamId"]],
                     "away": pro_teams[g["awayProTeamId"]],

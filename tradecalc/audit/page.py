@@ -31,13 +31,8 @@ def _lf(r, cp, key):
 
 
 METRICS = [
-    ("Weekly win chances (trade calculator): Brier", "lower", lambda r: _g(r, "season_model", "matchups", "brier")),
-    ("Weekly win chances (trade calculator): calibration slope", "one", lambda r: _g(r, "season_model", "matchups", "slope")),
-    ("Trades: predicted vs real change in wins, slope", "one", lambda r: _g(r, "season_model", "trades", "slope")),
-    ("Trades: predicted vs real change in wins, correlation", "higher", lambda r: _g(r, "season_model", "trades", "corr")),
-    ("Trades rated ACCEPT: predicted gain (wins)", None, lambda r: _g(r, "season_model", "trades", "accept_pred_mean")),
-    ("Trades rated ACCEPT: real gain (wins)", "higher", lambda r: _g(r, "season_model", "trades", "accept_real_mean")),
-    ("Trades rated DECLINE: real gain (wins)", None, lambda r: _g(r, "season_model", "trades", "decline_real_mean")),
+    ("Weekly win chances (season model): Brier", "lower", lambda r: _g(r, "season_model", "matchups", "brier")),
+    ("Weekly win chances (season model): calibration slope", "one", lambda r: _g(r, "season_model", "matchups", "slope")),
     ("Rest-of-season wins after week 6: error (wins)", "lower", lambda r: _g(r, "season_model", "season_wins", 1, "mae")),
     ("Plays tonight? (availability): Brier", "lower", lambda r: _g(r, "availability", "brier_model")),
     ("Simulator, same player-games: old per-minute engine, error", "lower", lambda r: _g(r, "engine_sims", "box", "MAE")),
@@ -85,23 +80,6 @@ def _calib_chart(final_rows, base_rows=None, title=""):
     return (diag + pts).properties(height=300, title=title)
 
 
-def _trade_chart(points):
-    df = pd.DataFrame(points)
-    if df.empty or "pred" not in df:
-        return None
-    rng = np.random.default_rng(0)
-    df["real (jittered)"] = df["real"] + rng.uniform(-0.15, 0.15, len(df))
-    lim = float(max(df["pred"].abs().max(), 1.0))
-    diag = alt.Chart(pd.DataFrame({"x": [-lim, lim], "y": [-lim, lim]})).mark_line(strokeDash=[4, 4], color="gray").encode(x="x", y="y")
-    sc = alt.Chart(df).mark_circle(opacity=0.45).encode(
-        x=alt.X("pred:Q", title="Predicted change in your wins"),
-        y=alt.Y("real (jittered):Q", title="Real change in your wins"),
-        color=alt.Color("shape:N", title="Trade"), tooltip=["shape", alt.Tooltip("pred:Q", format="+.2f"), "real"])
-    fit = alt.Chart(df).transform_regression("pred", "real").mark_line(color="#ff7f0e", strokeWidth=2).encode(
-        x="pred:Q", y="real:Q")                                   # least-squares fit; the dashed line is "perfect"
-    return (diag + sc + fit).properties(height=340)
-
-
 def _fmt(v, kind="f2"):
     if v is None or (isinstance(v, float) and np.isnan(v)):
         return "–"
@@ -138,11 +116,10 @@ prediction date. Then the predictions were compared with what really happened in
     st.dataframe(sb.style.format({c: lambda v: _fmt(v, "f3") for c in num}, na_rep="–"),
                  hide_index=True, width="stretch")
     st.caption("Brier score: average squared error of a probability (0.25 = always saying 50%). Calibration slope: "
-               "1 means a 70% call wins 70% of the time; below 1 the model is overconfident, above 1 too timid. "
-               "Trade numbers come from random trades in mock leagues, replayed with real box scores.")
+               "1 means a 70% call wins 70% of the time; below 1 the model is overconfident, above 1 too timid.")
 
     if report_md:
-        with st.expander("📄 Full audit report: what works, what doesn't, what changed", expanded=False):
+        with st.expander("Full audit report: what works, what doesn't, what changed", expanded=False):
             st.markdown(report_md)
 
     st.subheader("Every test, by season")
@@ -151,8 +128,8 @@ prediction date. Then the predictions were compared with what really happened in
     b = _g(base, "seasons", s)
     st.caption(f"Fitted on {', '.join(r.get('fit_on', []))}; tested on {s}.")
 
-    t1, t2, t3, t4, t5, t6 = st.tabs(["Weekly win chances", "Trades", "Availability", "Simulator", "Season & league",
-                                      "Player projections"])
+    t1, t2, t3, t4, t5 = st.tabs(["Weekly win chances", "Availability", "Simulator", "Season & league",
+                                  "Player projections"])
     with t1:
         m = _g(r, "season_model", "matchups") or {}
         c1, c2, c3 = st.columns(3)
@@ -175,29 +152,6 @@ prediction date. Then the predictions were compared with what really happened in
                    "predicted at weeks 0, 6 and 12 and compared with the real box-score result."
                    + (f" Matchup shrink β for this season, fitted on earlier seasons only: {beta:.2f}." if beta else ""))
     with t2:
-        tr = _g(r, "season_model", "trades") or {}
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Random trades", f"{tr.get('n', 0):,}")
-        c2.metric("Slope (1 = right size)", _fmt(tr.get("slope")),
-                  delta=None if not b else f"original {_fmt(_g(b, 'season_model', 'trades', 'slope'))}", delta_color="off")
-        c3.metric("Correlation", _fmt(tr.get("corr")),
-                  delta=None if not b else f"original {_fmt(_g(b, 'season_model', 'trades', 'corr'))}", delta_color="off")
-        c4.metric("Benchmark: total-value correlation", _fmt(tr.get("corr_naive_ros")))
-        ch = _trade_chart(tr.get("points") or [])
-        if ch is not None:
-            st.altair_chart(ch, width="stretch")
-        st.markdown(f"""
-- Trades the calculator rated **ACCEPT** ({tr.get('accept_n', 0)}): predicted **{_fmt(tr.get('accept_pred_mean'))}**
-  extra wins, really gained **{_fmt(tr.get('accept_real_mean'))}**.
-- Trades rated **DECLINE**: really changed wins by **{_fmt(tr.get('decline_real_mean'))}**.
-- Both teams predicted to gain > 0.1 wins in {_fmt(tr.get('both_gain_pred'), 'pct')} of trades.
-""")
-        if tr.get("by_shape"):
-            st.dataframe(pd.DataFrame(tr["by_shape"]).rename(columns={"pred": "predicted Δ wins", "real": "real Δ wins"}).round(2),
-                         hide_index=True)
-        st.caption("Each random trade is replayed with real box scores: the same forced drops and free-agent "
-                   "signings the calculator assumes, then real weekly scores and real head-to-head results.")
-    with t3:
         a = r.get("availability") or {}
         c1, c2, c3 = st.columns(3)
         c1.metric("Player-games", f"{a.get('n', 0):,}")
@@ -209,7 +163,7 @@ prediction date. Then the predictions were compared with what really happened in
                           "Chance to play a game: predicted vs real")
         if ch is not None:
             st.altair_chart(ch, width="stretch")
-    with t4:
+    with t3:
         ep = _g(r, "engine_points", "summary") or {}
         if ep:
             st.markdown("**Points per game, by model version** (mean absolute error, bias, RMSE)")
@@ -240,17 +194,17 @@ prediction date. Then the predictions were compared with what really happened in
                              hide_index=True, width="stretch")
                 st.caption("Per-minute = the engine before the possession simulator, with no per-game projections "
                            "in the season model. Everything else is identical.")
-    with t5:
+    with t4:
         sw = _g(r, "season_model", "season_wins")
         if sw:
-            st.markdown("**Expected rest-of-season wins vs real** (trade calculator's season math)")
+            st.markdown("**Expected rest-of-season wins vs real** (the season model)")
             st.dataframe(pd.DataFrame(sw).rename(columns={"checkpoint": "predicted at week", "mae": "error (wins)",
                                                           "corr": "rank correlation"}).round(2), hide_index=True)
         lf = _g(r, "league_forecast", "metrics")
         if lf:
             st.markdown("**League forecast** (simulator, 10 mock leagues)")
             st.dataframe(pd.DataFrame(lf).set_index("checkpoint").round(3).T, width="stretch")
-    with t6:
+    with t5:
         sf = _g(r, "season_fppg", "table")
         if sf:
             st.markdown("**Rest-of-season fantasy points per game: error (MAE) after N games**, by method")
@@ -266,7 +220,7 @@ prediction date. Then the predictions were compared with what really happened in
         df = pd.DataFrame(br)
         st.markdown(f"**{int(df.passed.sum())} of {len(df)} passed.** Each test feeds the model an input designed to "
                     "expose a bug (impossible lineups, clones, zero-sum checks, looking into the future).")
-        df["result"] = np.where(df.passed, "✅ pass", "❌ FAIL")
+        df["result"] = np.where(df.passed, "✓ pass", "✗ FAIL")
         st.dataframe(df[["result", "name", "idea", "detail"]].rename(columns={"name": "test", "idea": "what it does",
                                                                               "detail": "outcome"}),
                      hide_index=True, width="stretch")

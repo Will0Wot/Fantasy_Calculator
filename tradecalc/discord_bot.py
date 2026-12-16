@@ -8,7 +8,9 @@ Every morning the GitHub job runs `tradecalc discord --post`, which writes disco
   - each team's projected score for every remaining week (points already scored this week included),
   - the chance that any team beats any other team in any remaining week, by the same formula the app
     uses (trade/matchup.py p_win with the fitted matchup shrink),
-  - the standings and matchup tables, already formatted for Discord.
+  - the standings and matchup tables, already formatted for Discord,
+  - and, under "app", what only the phone app reads (mobile.app_data: ESPN ids, each team's players and kit,
+    the Heat check, this week's tip-off times).
 The Cloudflare Worker in discord-bot/ answers /odds, /standings, /forecast and /matchups from it, so its
 answers always match the app, and formatting changes here need no redeploy of the Worker.
 
@@ -255,6 +257,14 @@ def snapshot(state, n_forecast: int = 10000, now: datetime | None = None, predic
     snap["text"] = {"standings": standings_text(snap), "forecast": forecast_text(snap),
                     "matchups": {wk: matchups_text(snap, int(wk)) for wk in schedule},
                     "results": {wk: results_text(snap, int(wk)) for wk in results}}
+    try:
+        from tradecalc.mobile import app_data
+
+        snap["app"] = app_data(state)
+    except Exception as e:  # noqa: BLE001 - the phone app's extras never cost the bot its data
+        import sys
+
+        print(f"snapshot: the phone app's data was skipped ({type(e).__name__}: {e})", file=sys.stderr)
     return snap
 
 

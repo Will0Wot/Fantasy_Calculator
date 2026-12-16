@@ -1,4 +1,4 @@
-"""Streamlit app: matchup, trade builder, trade finder, player values, injuries.
+"""Streamlit app: matchup, heat check, league forecast, simulations, streaming, player values, injuries.
 
 Run:  .venv/bin/streamlit run tradecalc/app.py
 """
@@ -17,7 +17,8 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-st.set_page_config(page_title="Trade Calculator", page_icon="🏀", layout="wide")
+st.set_page_config(page_title="Trade Calculator", layout="wide",
+                   page_icon=str(Path(__file__).resolve().parent / "static" / "favicon.png"))
 
 # Streamlit secrets -> environment: ESPN cookies for the default league, needed only if it's private.
 try:
@@ -51,6 +52,7 @@ _drop_stale_code()
 
 # After _drop_stale_code, so the first run after a code update already gets the new stylesheet.
 from tradecalc.ui import arcade  # noqa: E402
+from tradecalc.ui import sprites as S  # noqa: E402
 
 arcade.inject(st)                 # retro arcade look: pixel font, chunky panels, animations
 
@@ -104,7 +106,7 @@ CREDS = st.session_state.get("creds", {}).get(REF.key) or Credentials()
 
 def league_picker(expanded: bool = False) -> None:
     """Sidebar: open another ESPN league by ID or link."""
-    with st.sidebar.expander("🏀 Open a league", expanded=expanded):
+    with st.sidebar.expander("Open a league", expanded=expanded):
         text = st.text_input("ESPN league ID or link", key="pick_league",
                              placeholder="e.g. 1331882803, or paste the league's page link")
         with st.popover("Private ESPN league?"):
@@ -163,7 +165,7 @@ def _creds_key(c: Credentials) -> str:
 SH = shared()
 NONCE = SH["nonce"].get(REF.key, 0)
 with st.sidebar:
-    st.header("🏀 Trade Calculator")
+    st.html(arcade.wordmark("Trade Calculator"))
     use_today = st.checkbox("Use today's date", value=True)
     pretend = None if use_today else st.date_input("Pretend today is", value=date(2026, 11, 15)).isoformat()
     if st.button("Refresh data", help="Pull new games, injuries, rosters and this week's scores "
@@ -192,8 +194,10 @@ except Exception as e:  # noqa: BLE001 - an ESPN outage or a league the app can'
     st.error(f"Couldn't load this league from ESPN: {e}. Try again in a minute, or open another league.")
     league_picker(expanded=True)
     st.stop()
-for w in warnings:
-    st.sidebar.warning(w)
+if warnings:      # data-source fallbacks (e.g. stats.nba.com blocks cloud servers): worth knowing, not alarming
+    with st.sidebar.expander(f"Data notes ({len(warnings)})"):
+        for w in warnings:
+            st.caption(w)
 
 cfg = state.cfg
 P = state.players
@@ -209,9 +213,9 @@ if st.session_state.get("my_team_league") != LEAGUE_KEY:        # a new league: 
     st.session_state.my_team_league = LEAGUE_KEY
     st.session_state.my_team = qp_team if qp_team in team_ids else None
 _tc1, _tc2 = st.columns([2, 3])
-ME = _tc1.selectbox("👤 Your team", team_ids, key="my_team", format_func=lambda t: state.team_name(t),
+ME = _tc1.selectbox("Your team", team_ids, key="my_team", format_func=lambda t: state.team_name(t),
                     index=None, placeholder="Pick your team",
-                    help="Matchup, trades and simulations are shown from this team's point of view. "
+                    help="Matchups, simulations and pickups are shown from this team's point of view. "
                          "The page link remembers your choice, so bookmark it.")
 _tc2.caption("")
 _tc2.caption("Pick your team — every tab switches to it. Bookmark the link to come back to it.")
@@ -224,14 +228,13 @@ with st.sidebar:
         st.caption(f"Last manual refresh: {_et(SH['last_refresh'][REF.key], '%b %d %H:%M')}")
 league_picker()
 if ME is None:
-    st.info("👆 Pick your team to see your matchup, trades and pickups.")
+    st.info("Pick your team to see your matchup, your streak and your pickups.")
     st.stop()
 if st.query_params.get("team") != str(ME):
     st.query_params["team"] = str(ME)
 with st.sidebar:
     if st.session_state.get("me") != (LEAGUE_KEY, ME):  # clear results computed for another team or league
         st.session_state.me = (LEAGUE_KEY, ME)
-        st.session_state.pop("found", None)
         st.session_state.pop("sim", None)
 
 
@@ -243,25 +246,26 @@ def a_now(p) -> float:
     return state.a_next(p, max(state.today, league_today()))
 
 
-# --- date banner ---------------------------------------------------------------------------
-st.info(f"📅 {state.week_status()}"
-        + (f"  ·  **Model date set to {state.today:%a, %b %d}** (sidebar)" if pretend else "")
-        + ("" if pretend or (state.real_today or state.today) >= state.cal.first_day
-           else f"  ·  Projections start from opening night ({state.cal.first_day:%a, %b %d})."))
+# --- scoreboard: today, the week, how far into it ---------------------------------------------
+_notes = [f"Model date set to {state.today:%a, %b %d} (sidebar)"] if pretend else []
+if not pretend and (state.real_today or state.today) < state.cal.first_day:
+    _notes.append(f"Projections start from opening night ({state.cal.first_day:%a, %b %d}).")
+st.html(arcade.scoreboard(arcade.today_cells(state), " · ".join(_notes), label="Today"))
 
 # --- tabs --------------------------------------------------------------------------------
 
-(tab_match, tab_league, tab_sim, tab_build, tab_find, tab_stream, tab_players, tab_inj, tab_track, tab_test,
- tab_audit, tab_method, tab_help) = st.tabs(
-    ["📅 Matchup", "🏆 League forecast", "🎲 Simulate", "🔁 Trade builder", "🔎 Trade finder", "🔄 Streaming",
-     "📊 Players", "🩹 Injuries", "📈 Season tracker", "🧪 Forecast tests", "🔬 Model audit", "📐 Methodology",
-     "❓ Help & accuracy"])
+(tab_match, tab_heat, tab_league, tab_sim, tab_stream, tab_players, tab_inj, tab_track, tab_more) = st.tabs(
+    ["Matchup", "Heat check", "League forecast", "Simulate", "Streaming", "Players", "Injuries", "Season tracker",
+     "How it works"])
+with tab_more:                     # the help and the model's homework, one tab instead of four
+    tab_help, tab_test, tab_audit, tab_method = st.tabs(["Help & accuracy", "Forecast tests", "Model audit",
+                                                         "Methodology"])
 
 from tradecalc import help_text as H  # noqa: E402
 
 
 def how_it_works(md: str):
-    with st.expander("ℹ️ How this works"):
+    with st.expander("How this works"):
         st.markdown(md)
 
 
@@ -295,18 +299,48 @@ with tab_match:
     st.caption(f"Days remaining in this projection: {left_from:%a %b %d} – {wk.end:%a %b %d}"
                + (f" · already scored through {last1:%a %b %d}: you {b1:,.0f}, them {b2:,.0f}" if (b1 or b2) else ""))
     pn = p_win(d1.M, d1.V, d2.M, d2.V, cfg['model'].get('matchup_shrink', 1.0))
+    from tradecalc import playbyplay
     from tradecalc.trade.standings import records as _records
+    from tradecalc.ui import livecourt
 
     rec = _records(state)
     flag, tone = arcade.odds_banner(pn)
-    so_far = (lambda b: f" · {b:,.0f} so far" if (b1 or b2) else "")
-    st.html(arcade.versus(
-        arcade.Fighter(state.team_name(ME), arcade.team_seed(REF.key, ME), d1.M, f"You · {rec.get(ME, '')}",
-                       f"± {d1.V ** 0.5:.0f}{so_far(b1)}"),
-        arcade.Fighter(state.team_name(opp), arcade.team_seed(REF.key, opp), d2.M, rec.get(opp, ""),
-                       f"± {d2.V ** 0.5:.0f}{so_far(b2)}"),
-        pn, head=f"Week {wk.number} · {wk.start:%b %d} – {wk.end:%b %d} · projected points",
-        live=bool(b1 or b2) and wk.start <= state.today <= wk.end, banner=flag, tone=tone))
+    names = (state.team_name(ME), state.team_name(opp))
+    seeds = (arcade.team_seed(REF.key, ME), arcade.team_seed(REF.key, opp))
+    # The week as a basketball game: the days played replay, then tonight's points arrive as they happen (the
+    # fragment looks again every playbyplay.POLL_S seconds while games are on; nothing else on the page reruns).
+    _court_key = f"{REF.key}:{wk.number}:{ME}:{opp}:{state.today.isoformat()}"
+    _tonight = st.session_state.setdefault("tc_tonight", {})
+
+    def _look():
+        return playbyplay.look(REF, cfg, CREDS, state, wk, ME, opp, _tonight, pretend=bool(pretend))
+
+    try:
+        with st.spinner("Warming up the court…"):
+            _first = {"court": _look()}
+    except Exception as e:  # noqa: BLE001 - ESPN unavailable: the projection below still works
+        _first = None
+        st.caption(f"The court couldn't load this week's box scores ({e}).")
+    if _first:
+        @st.fragment(run_every=_first["court"].poll_s)
+        def _live_court():
+            last = st.session_state.setdefault("tc_court_last", {})
+            try:
+                court = _first.pop("court", None) or _look()
+            except Exception:  # noqa: BLE001 - show the last look again; the next one tries again
+                court = last.get(_court_key)
+                if court is None:
+                    return
+            last.clear()
+            last[_court_key] = court
+            st.html(livecourt.card(court, key=_court_key, week=wk, names=names, seeds=seeds,
+                                   tags=(" · ".join(x for x in ("1P", rec.get(ME, "")) if x), rec.get(opp, ""))),
+                    unsafe_allow_javascript=True)
+
+        _live_court()
+    st.html(livecourt.projection(names, (d1.M, d2.M), (d1.V ** 0.5, d2.V ** 0.5), pn, banner=flag, tone=tone,
+                                 tags=(" · ".join(x for x in ("You", rec.get(ME, "")) if x), rec.get(opp, "")),
+                                 right=f"{(wk.end - left_from).days + 1} days to play" if left_from <= wk.end else ""))
     if st.toggle("Check with Monte Carlo (10,000 simulated weeks)"):
         st.caption(f"Monte Carlo: {p_win_monte_carlo(d1, d2, state, cfg['trade']['monte_carlo_sims']):.1%}")
 
@@ -336,6 +370,36 @@ with tab_match:
     st.bar_chart(sched.set_index("Week")["Win %"], height=220)
     st.dataframe(sched.style.format({"You": "{:.0f}", "Them": "{:.0f}", "Win %": "{:.0%}"}),
                  hide_index=True, width="stretch")
+
+# ---------------------------------------------------------------------------- Heat check
+with tab_heat:
+    from tradecalc import heatcheck
+    from tradecalc.ui import court
+
+    forms = heatcheck.team_forms(state)
+    st.markdown("Every team is a player. Win three weeks in a row and yours is **on fire**; lose two straight and "
+                "it plays **under a cloud**. Ranked like the league: wins, then points.")
+    hl = heatcheck.headline(forms)
+    _done = max((len(f.results) for f in forms), default=0)
+
+    def _cell(f, detail):
+        return f"{f.name} · {detail}" if f else "Nobody yet"
+
+    st.html(arcade.scoreboard([
+        ("Leader", _cell(hl["leader"], hl["leader"].record if hl["leader"] else "")),
+        ("Hottest", _cell(hl["hottest"], hl["hottest"].streak if hl["hottest"] else "")),
+        ("Coldest", _cell(hl["coldest"], hl["coldest"].streak if hl["coldest"] else "")),
+        (f"High score wk {_done}" if _done else "High score",
+         _cell(hl["high"], f"{hl['high'].last_pts:,.0f}" if hl["high"] else "")),
+    ], label="Heat check"))
+    st.html(court.legend())
+    st.html(court.court(forms, {f.team_id: S.look(arcade.team_seed(REF.key, f.team_id)) for f in forms},
+                        {f.team_id: arcade.team_kit(f.team_id, team_ids) for f in forms},
+                        len(state.cal.weeks), me=ME))
+    st.caption(f"Streaks count finished weeks ({_done} of {len(state.cal.weeks)} played). The strip under each "
+               "name is the season: a bar up for a win, down for a loss; the blinking box is this week, still being "
+               "played. This week's chances are the Matchup tab's, for every team. High score and Brick: last "
+               "week's most and fewest points.")
 
 # ---------------------------------------------------------------------------- League forecast
 @st.cache_resource(show_spinner=False, max_entries=6, ttl=3600)
@@ -378,16 +442,17 @@ with tab_league:
 
     champ, last = fc.iloc[0], fc.iloc[-1]
     b1, b2 = st.columns(2)
-    b1.html(arcade.banner("🏆 Projected champion", champ["team"],
+    b1.html(arcade.banner("Projected champion", champ["team"],
                           f"Wins the league in {champ['p_first']:.0%} of simulated seasons, averaging "
-                          f"{champ['exp_wins']:.1f} wins.", icon="trophy", tone="hi", burst="confetti"))
-    b2.html(arcade.banner("💩 Game over", last_place_line(fc),
+                          f"{champ['exp_wins']:.1f} wins.", icon="trophy", tone="hi", burst=True))
+    _last = int(last["team_id"])
+    b2.html(arcade.banner("Game over", last_place_line(fc),
                           f"Projected last with {last['exp_wins']:.1f} wins ({last['p_last']:.0%} chance of "
-                          f"finishing dead last).", mascot=(arcade.team_seed(REF.key, int(last["team_id"])), "sad"),
-                          tone="bad"))
+                          f"finishing dead last).", tone="bad",
+                          player=(S.look(arcade.team_seed(REF.key, _last)), arcade.team_kit(_last, team_ids), "cry")))
 
     show = pd.DataFrame({
-        "Team": [("👤 " if r.team_id == ME else "") + r.team for r in fc.itertuples()],
+        "Team": [("► " if r.team_id == ME else "") + r.team for r in fc.itertuples()],
         "Record": fc["record"],
         "Projected wins": fc["exp_wins"],
         "Wins range (80%)": [f"{a:.0f}–{b:.0f}" for a, b in zip(fc.wins_p10, fc.wins_p90)],
@@ -571,7 +636,7 @@ with tab_sim:
 
     # ---- one NBA game, possession by possession (RotoBot-style)
     st.divider()
-    st.subheader("🏀 NBA game simulator")
+    st.subheader("NBA game simulator")
     st.caption("Pick any NBA game: it is played 5,000 times, possession by possession: who is on the floor, "
                "who shoots and from where, who's guarding him, makes and misses, assists, rebounds, turnovers. "
                "Below: the win probability, the score range, and the most typical of the 5,000 games.")
@@ -628,173 +693,6 @@ with tab_sim:
                 p1, p2 = st.columns(2)
                 p1.dataframe(gd.players(a, names).style.format(fmt_p), hide_index=True, width="stretch")
                 p2.dataframe(gd.players(h, names).style.format(fmt_p), hide_index=True, width="stretch")
-
-# ---------------------------------------------------------------------------- Trade builder
-with tab_build:
-    how_it_works(H.trade_builder(cfg))
-    from tradecalc.trade.evaluate import Trade, apply_trade, evaluate
-    from tradecalc.trade.matchup import season_outlook
-
-    if st.session_state.get("builder_for") not in team_ids or st.session_state.get("builder_me") != ME:
-        st.session_state.builder_for = ME      # follow "Your team" when it changes
-        st.session_state.builder_me = ME
-    t0, t1 = st.columns(2)
-    side = t0.selectbox("Team", team_ids, key="builder_for", format_func=team_label.get,
-                        help="Any team in the league; the verdict is from this team's side.")
-    partner = t1.selectbox("Trade partner", [t for t in team_ids if t != side], format_func=team_label.get)
-    mine = side == ME
-    who = "You" if mine else state.team_name(side)
-    whose = "Your" if mine else state.team_name(side) + ("'" if state.team_name(side).endswith("s") else "'s")
-
-    def label(pid):
-        p = P[pid]
-        role = f" · {p.role} {p.minutes:.0f} min" if p.role else ""
-        return f"{p.name} · {'/'.join(p.positions)} · {p.mu:.1f} FPPG{role}" + (" · " + p.flags[0] if p.flags else "")
-
-    a, b = st.columns(2)
-    give = a.multiselect(f"{who} give{'' if mine else 's'}", sorted(state.tradeable(side), key=lambda i: -P[i].mu),
-                         format_func=label, key=f"give_{side}")
-    get = b.multiselect(f"{who} get{'' if mine else 's'}", sorted(state.tradeable(partner), key=lambda i: -P[i].mu),
-                        format_func=label, key=f"get_{side}_{partner}")
-    precise = st.checkbox("Monte Carlo win probabilities (slower)")
-
-    if give and get:
-        if not mine:
-            st.caption(f"Verdict and reasons are from {whose} side (\"you\" = {state.team_name(side)}).")
-        trade = Trade(side, partner, tuple(give), tuple(get))
-        with st.spinner("Simulating the rest of the season…"):
-            r = evaluate(trade, state, precise=precise)
-        from tradecalc.trade.explain import explain
-
-        ex = explain(r, state)
-        def _mood(d):
-            return "happy" if d > 0.02 else "sad" if d < -0.02 else "ready"
-
-        st.html(arcade.trade_battle(
-            arcade.Fighter(state.team_name(side), arcade.team_seed(REF.key, side),
-                           sub="You" if mine else "", mood=_mood(r.you.d_wins)),
-            arcade.Fighter(state.team_name(partner), arcade.team_seed(REF.key, partner), mood=_mood(r.partner.d_wins)),
-            r.you.d_wins, r.partner.d_wins, r.verdict, pts_you=r.you.d_pts, pts_them=r.partner.d_pts,
-            head=f"Trade check · verdict for {state.team_name(side)}"))
-        st.markdown(ex.paragraph)
-        icon = {1: ":green[▲] ", -1: ":red[▼] ", 0: ""}
-        st.markdown("\n".join(f"- {icon[s]}{b}" for s, b in zip(ex.signs, ex.bullets)))
-        st.caption("▲ helps you · ▼ hurts you · no arrow = context. Reasons are ordered by how many fantasy points "
-                   "they are worth over the rest of the season.")
-
-        if ex.this_week is not None and len(ex.weeks):
-            st.markdown("**Weekly win probability, before → after**")
-            wcols = st.columns(min(2, len(ex.weeks)))
-            for col, w in zip(wcols, ex.weeks.head(len(wcols)).itertuples()):
-                tag = f" ({ex.this_week['label']})" if w.week == ex.this_week["week"] and ex.this_week["label"] != f"week {int(w.week)}" else ""
-                col.metric(f"Week {int(w.week)}{tag} vs {w.opponent} · was {w.before:.0%}", f"{w.after:.0%}",
-                           f"{round(w.delta * 100):+d}%", help=f"vs {w.opponent}: {w.before:.0%} → {w.after:.0%}")
-            with st.expander("All remaining weeks"):
-                wk_df = ex.weeks.rename(columns={"week": "Week", "opponent": "Opponent", "before": "Before",
-                                                 "after": "After", "delta": "Change"})
-                st.dataframe(wk_df.style.format({"Before": "{:.0%}", "After": "{:.0%}",
-                                                 "Change": lambda v: f"{round(v * 100):+d}%"})
-                             .map(lambda v: f"color: {'#16a34a' if v > 0 else '#dc2626' if v < 0 else 'inherit'}",
-                                  subset=["Change"]),
-                             hide_index=True, width="stretch")
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric(f"{whose} expected wins", f"{r.you.wins_after:.2f}", f"{r.you.d_wins:+.2f}")
-        c2.metric(f"{whose} points / week", f"{r.you.pts_after:,.0f}", f"{r.you.d_pts:+.1f}")
-        c3.metric(f"{state.team_name(partner)} wins", f"{r.partner.wins_after:.2f}", f"{r.partner.d_wins:+.2f}")
-        c4.metric(f"{state.team_name(partner)} pts / week", f"{r.partner.pts_after:,.0f}", f"{r.partner.d_pts:+.1f}")
-        with st.expander("Model details"):
-            st.markdown("\n".join(f"- {d}" for d in r.drivers))
-
-        new, _ = apply_trade(trade, state.rosters, state)
-        before, after = season_outlook(side, state.rosters, state), season_outlook(side, new, state)
-        chart = pd.DataFrame({"Week": [x["week"] for x in before["weeks"]],
-                              "Before": [x["p"] for x in before["weeks"]],
-                              "After": [x["p"] for x in after["weeks"]]}).set_index("Week")
-        st.caption(f"{whose} weekly win probability, before vs after")
-        st.line_chart(chart, height=260, color=["#94a3b8", "#3b82f6"])
-    else:
-        st.info("Pick at least one player on each side.")
-
-# ---------------------------------------------------------------------------- Trade finder
-with tab_find:
-    how_it_works(H.trade_finder(cfg))
-    from tradecalc.trade.evaluate import format_result
-    from tradecalc.trade.finder import find_trades
-
-    if st.session_state.get("finder_for") not in team_ids or st.session_state.get("finder_me") != ME:
-        st.session_state.finder_for = ME      # follow "Your team" when it changes
-        st.session_state.finder_me = ME
-    c0, c1, c2, c3 = st.columns([3, 3, 2, 2])
-    me_f = c0.selectbox("Find trades for", team_ids, key="finder_for", format_func=lambda t: state.team_name(t),
-                        help="Any team in the league. Defaults to your team.")
-    partner_ids = [t for t in team_ids if t != me_f]
-    who = c1.selectbox("Trade partner", ["All teams"] + partner_ids,
-                       format_func=lambda t: f"All {len(partner_ids)} other teams" if isinstance(t, str) else team_label[t])
-    max_size = c2.radio("Max players per side", [1, 2], index=1, horizontal=True)
-    top = c3.number_input("Trades per team", 1, 20, cfg["trade"]["top_n_per_opponent"])
-    st.caption(f"Keeps trades that raise **{state.team_name(me_f)}**'s expected wins while the partner loses at most "
-               f"{cfg['trade']['acceptance_threshold']:.2f} wins (a stand-in for 'they might say yes'). "
-               f"Scanning all teams takes about 30 seconds.")
-
-    if st.button("Find trades", type="primary"):
-        partners = None if who == "All teams" else [who]
-        plist = partners or partner_ids
-        bar = st.progress(0.0, "Scanning…")
-        counts = {}
-
-        def progress(p, evaluated, kept):
-            counts[p] = (evaluated, kept)
-            bar.progress(len(counts) / len(plist), f"{state.team_name(p)}: {evaluated} evaluated, {kept} kept")
-
-        res = find_trades(me_f, state, max_size=max_size, partners=plist, top=int(top), progress=progress)
-        st.session_state.found = (me_f, res, counts)
-        bar.empty()
-
-    found = st.session_state.get("found")
-    if found and (not isinstance(found, tuple) or found[0] != me_f):
-        found = None
-    if found:
-        _, res, counts = found
-        st.markdown(f"#### Results for {state.team_name(me_f)}")
-        summary = []
-        for partner in res:
-            rs = res[partner]
-            ev, kept = counts.get(partner, (0, 0))
-            best = max((r.you.d_wins for r in rs), default=None)
-            summary.append({"Partner": state.team_name(partner), "Trades checked": ev, "Good trades found": kept,
-                            "Best for you": best,
-                            "Note": "" if rs else "No trade helps you that they'd likely accept"})
-        sm = pd.DataFrame(summary).sort_values("Best for you", ascending=False, na_position="last")
-        st.dataframe(sm.style.format({"Best for you": lambda v: "—" if pd.isna(v) else f"{v:+.2f} wins"}),
-                     hide_index=True, width="stretch")
-        rows = []
-        for partner, rs in res.items():
-            for r in rs:
-                rows.append({"Partner": state.team_name(partner),
-                             "You give": " + ".join(P[i].name for i in r.trade.give),
-                             "You get": " + ".join(P[i].name for i in r.trade.get),
-                             "Your Δ wins": r.you.d_wins, "Their Δ wins": r.partner.d_wins,
-                             "Your Δ pts/wk": r.you.d_pts, "_r": r})
-        if not rows:
-            st.warning("No trades met the criteria with any team.")
-        else:
-            from tradecalc.trade.explain import explain as _explain
-
-            df = pd.DataFrame(rows).sort_values("Your Δ wins", ascending=False)
-            show_p = st.multiselect("Show partners", sorted(df["Partner"].unique()),
-                                    placeholder="All partners with good trades")
-            if show_p:
-                df = df[df["Partner"].isin(show_p)]
-            st.dataframe(df.drop(columns="_r").style.format(
-                {"Your Δ wins": "{:+.2f}", "Their Δ wins": "{:+.2f}", "Your Δ pts/wk": "{:+.1f}"}),
-                hide_index=True, width="stretch")
-            st.caption("Open a trade below for the full explanation. You can also rebuild it in the Trade builder.")
-            icon = {1: ":green[▲] ", -1: ":red[▼] ", 0: ""}
-            for _, row in df.head(20).iterrows():
-                with st.expander(f"{row['You give']} → {row['You get']} · {row['Partner']} · {row['Your Δ wins']:+.2f} wins"):
-                    ex = _explain(row["_r"], state)
-                    st.markdown(ex.paragraph)
-                    st.markdown("\n".join(f"- {icon[s]}{b}" for s, b in zip(ex.signs, ex.bullets)))
 
 # ---------------------------------------------------------------------------- Players
 with tab_players:
@@ -1086,8 +984,6 @@ with tab_help:
     from tradecalc.sim.live import load_validation
 
     st.markdown(H.help_overview(cfg))
-    with st.expander("How trades are evaluated and found", expanded=False):
-        st.markdown(H.help_trades(cfg))
     with st.expander("How injuries affect the model", expanded=False):
         st.markdown(H.injuries(cfg))
     st.markdown(H.help_accuracy(cfg, load_validation()))

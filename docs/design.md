@@ -1,16 +1,18 @@
-# Design: the arcade look
+# Design: the 90s arcade look
 
-The app looks like an arcade cabinet. A pixel font labels things, panels have hard shadows, and the moments
-that matter move: a matchup, a simulation, a finished week, a trade verdict. Numbers and explanations stay
-in a plain, readable font.
+The app looks like a 90s basketball arcade cabinet. A pixel font labels things, panels have hard shadows, the
+accents are teal, purple and hardwood orange, and the moments that matter move: a matchup, a simulation, a
+finished week, every team's streak. Numbers and explanations stay in a plain, readable font. No emoji: the
+pictures are pixel art and the symbols come from the pixel font.
 
 | Piece | Where it lives |
 |---|---|
 | Theme colours, fonts, square corners | `.streamlit/config.toml` (`[theme]`, `[theme.light]`, `[theme.dark]`) |
 | The pixel font | `tradecalc/ui/pixelfont.py` → `tradecalc/static/tc-pixel.ttf` |
-| Stylesheet and animated pieces | `tradecalc/ui/arcade.py` |
-| Pixel art (mascots, crown, coin, ball, trophy) | `tradecalc/ui/sprites.py` |
-| Tests | `tradecalc/tests/test_arcade.py` |
+| Stylesheet, head-to-head cards, banners, scoreboard, wordmark | `tradecalc/ui/arcade.py` |
+| Pixel art (players, fire, rain, crown, ball, trophy) and the favicon | `tradecalc/ui/sprites.py` → `tradecalc/static/favicon.png` |
+| Heat check: the numbers / the court | `tradecalc/heatcheck.py` / `tradecalc/ui/court.py` |
+| Tests | `tradecalc/tests/test_arcade.py`, `tradecalc/tests/test_heatcheck.py` |
 
 ## Font: TC Pixel
 
@@ -22,8 +24,9 @@ columns of numbers line up, and the zero is slashed. The font covers ASCII, comm
 
 A font pixel is 125 units and the em is 8 pixels. **Use sizes that are multiples of 4px: 12, 16, 20, 24
 or 32.** At 16px a font pixel is exactly 2 screen pixels, and 12px and 20px are exact on high-density
-screens. Headings, tabs, buttons, metric values and the animated cards use it; body text, captions,
-tables and long labels stay in the theme's sans-serif.
+screens. Headings, tabs, buttons, expander titles, metric values, the scoreboard and the animated cards use
+it; body text, captions, tables and long labels stay in the theme's sans-serif. Tab and button labels are
+upper case. The sidebar wordmark picks 24, 16 or 12px, whichever fits the sidebar.
 
 To change a glyph, edit `GLYPHS`, then rebuild the file. A test fails if the committed file doesn't match.
 
@@ -41,23 +44,63 @@ Two palettes, both selected by hand (dark is not an inverted light):
 | panel | `#ebe2c8` | `#201c44` | cards, sidebar, inputs |
 | text / muted | `#1e1a33` / `#59536f` | `#f3efe0` / `#b3acd6` | all text (≥ 6:1 on paper) |
 | line / shadow | `#2b2545` / `#2b2545` | `#4d4685` / `#05040d` | borders, hard shadows |
-| hi (primary) | `#c2255c` | `#ffcf3f` | primary buttons, selected tab, VS |
+| hi (primary) | `#c2255c` | `#ffcf3f` | primary buttons, selected tab, VS, wordmark, your Heat check card |
 | p1 / p2 | `#f2a600` / `#ee7fac` | `#d28e05` / `#e24d8b` | left / right side of a head-to-head |
 | good / bad / meh | `#1d7a43` / `#c92a3e` / `#a35200` | `#3ddc84` / `#ff6b7a` / `#ffa53d` | verdicts, always with ✓ ✗ ≈ and a word |
+| teal / purple | `#007a7e` / `#5b2a86` | `#2de2e6` / `#b18cff` | 90s trim: the wordmark's and VS's drop shadows, the stripes (decoration only) |
+| zap / zap2 | `#006d77` / `#c2255c` | `#4ff4ff` / `#ff6fd0` | the electric tab hover (zap is text: 5.4:1 on light paper) |
+| fire / cold | `#a83a0c` / `#1d57b0` | `#ffa24a` / `#8ec5ff` | a streak in words on the Heat check (≥ 4.7:1 on panel) |
 
 - **p1/p2** passed the palette validator as a pair on both backgrounds (colour-blind ΔE 17.0 light, 14.6
   dark). In light mode they are below 3:1 against the page, so every filled shape has an ink outline and
   every value has a text label.
+- **The scoreboard** is the same in both themes, like a real one: amber `#ffb000` lights on `#0d0b14` (10.7:1),
+  labels `#c48f2e` (6.8:1). **The courts** on the Heat check are dark in both themes too (an arena at night), so
+  the fire, rain and players read the same everywhere.
 - **Charts** use the validated categorical palette (`chartCategoricalColors` in the config, re-checked
-  against the new backgrounds). Charts next to a head-to-head card use p1/p2, so the left team has the same
+  against the backgrounds). Charts next to a head-to-head card use p1/p2, so the left team has the same
   colour in both. Heatmaps use a blue ramp that runs from the background colour to the brightest step.
 - Streamlit's `st.context.theme` reaches Python late and can be wrong right after a switch, so a few lines
   of script in `arcade.MODE_SCRIPT` read the page background and set `data-tc-mode` on the page. The
   stylesheet keys on that. Until it runs, `prefers-color-scheme` decides.
 
+## Players
+
+Every team is a pixel basketball player, 20×35 pixels: high-tops, tube socks, baggy shorts and a jersey with
+a number. A hash of the league and team picks the look, so a team has the same player on every tab: hair
+(crop, hi-top, bald with a headband, afro, headband), skin, hair colour, shades or not, and the number.
+
+The player is drawn in layers, each defined once in the stylesheet with colour variables (`--sk` skin,
+`--hr` hair, `--j`/`--jd`/`--jt` jersey, `--sh` shorts…). A player in the page is a few empty elements and its
+colours; 12 players cost no more stylesheet than one.
+
+- **Kits.** In a head-to-head, each player wears its side's colour (p1 or p2, like home and away). Everywhere
+  else a team wears its own kit: 12 colourways (teal, purple, red, black, royal, orange, green, gold, maroon,
+  sky, white, navy), one per team in team order.
+- **Faces:** ready, happy, grin, sad, cry (a tear) and wow (an upset).
+
+## Heat check
+
+The Heat check tab shows every team's player on its own patch of hardwood, in standings order. The finished
+weeks decide the weather:
+
+| Streak | State | What you see |
+|---|---|---|
+| Won 3+ in a row | ON FIRE | a wall of flames behind the player, ball dribbled faster |
+| Won 2 in a row | HOT HAND | flames at the feet |
+| Lost 2 in a row | UNDER A CLOUD | a rain cloud over the head; the ball sits on the floor |
+| Lost 3+ in a row | IN A SLUMP | a dark storm cloud, rain, lightning; the player cries |
+| Anything else | WON / LOST / TIED LAST WEEK, BOUNCED BACK, STREAK SNAPPED | the player dribbling |
+
+First place wears a crown. Your team's card has the hi-colour border and a 1P tag. Under each name: the season
+as a strip (a bar up for a win, down for a loss; this week blinks; ticks for the weeks to come), this week's
+chance against this week's opponent (the Matchup tab's number), and a HIGH SCORE or BRICK badge for last
+week's most and fewest points. An arena scoreboard on top names the leader, the hottest and coldest streaks
+and last week's high score. Cards are at least 148px wide, so a phone shows two per row.
+
 ## Motion
 
-Animations are CSS only. They play once, when a piece first appears: a new week, team or trade replaces the
+Animations are CSS only, except the Matchup tab's court (a canvas, below). Entrances play once, when a piece first appears: a new week or team replaces the
 element and plays it again, and an ordinary rerun doesn't. Movement is stepped (`steps()`), like old
 hardware.
 
@@ -65,33 +108,101 @@ Head-to-head timeline:
 
 | Time | What happens |
 |---|---|
-| 0–0.5 s | mascots slide in from their sides |
+| 0–0.5 s | players slide in from their sides |
 | 0.35 s | VS pops in, then blinks; the ball bounces |
 | 0.5–1.7 s | points count up from zero |
 | 1.1–2.0 s | the win meter settles from 50/50 to the real chance |
 | 2.0 s | the banner lands; the winner gets the crown and jumps, the loser sags (shocked if it was an upset) |
 
-A trade check stamps the verdict at 1.2 s and shakes the card. ACCEPT throws coins.
-
-- Nothing loops for long. The selected tab's cursor blinks 4 times, and mascots bob 5 times.
+- **Tabs crackle when you point at them.** The label jolts with a red/cyan split and glows electric, then
+  flickers now and then; a zigzag current runs under it, flipping back and forth, and sparks jump off the end.
+  It lasts as long as the pointer stays. The selected tab's ► cursor blinks 4 times.
+- **The Heat check loops on purpose:** fire flickers (3 frames), rain falls, balls dribble, and the storm
+  flashes every 2.8 s. These are flip-books: one element whose pixel list changes per frame. The cards rise
+  into place one after another.
+- Everything else plays a few times and stops.
 - **Reduce motion** (`prefers-reduced-motion`) turns every animation off, and each piece shows its final
-  state. Numbers are never animation-only: each card has an `aria-label` summary and hidden text with the
-  exact values.
+  state (the storm shows its lightning). Numbers are never animation-only: each card has an `aria-label`
+  summary and hidden text with the exact values.
 
-## Mascots
+## The court (Matchup)
 
-Each team gets a pixel basketball with a headband. The headband takes its side's colour: p1 on the left,
-p2 on the right. A hash of the league and team picks one of four looks (plain, shades, mohawk, both), so a
-team has the same mascot on every tab. Moods are ready, happy, sad (with a tear) and wow (an upset).
+The Matchup tab plays the week's head-to-head as a game of basketball on a 320×180 canvas, drawn at whole pixels
+like the rest of the app: an arena with both teams' fans, an LED ribbon, the floor with each team's key in its
+side's colour, two hoops with nets, and two players a side. They are the team's own Heat check player and a
+teammate, wearing the number of whoever just scored. Real NBA players never appear: only their names, numbers and
+lines.
+
+- **A possession is a player's game.** `playbyplay.py` reads ESPN's box score for each day already played (one
+  request a day, filtered to this matchup) and turns every active player's game into one possession worth his
+  fantasy points. Bench and IR points don't count, exactly as on ESPN, and when ESPN's day total differs from
+  the players' sum the difference is a "stat correction" play, so the court always ends on ESPN's score. Days
+  are ordered by tip-off. A busy week groups each team's smaller nights ("4 more") to keep the replay short; each
+  team's biggest night of a day always keeps its own possession.
+- **The play fits the night.** 45+ points is a dunk (the rim bends, the screen shakes, SLAM!); a night of threes
+  is a three (FROM DOWNTOWN at 30+); a rebounder's night is a putback; under 10 a free throw; 0 a brick; below 0
+  a turnover (STOLEN!).
+- **Live.** While one of the two teams' NBA games is on (10 minutes before the first tip until 3½ hours after
+  the last), the card is a fragment that looks again every 40 seconds. Each player's new points since the last
+  look are a new possession shaped by what he just did: a three, free throws, a bucket, a block (REJECTED!), a
+  steal, a rebound, an assist. The visitor's session remembers what it has seen, and the browser remembers what
+  each court has shown (`window.__tcCourts`), so a redraw plays only the new possessions. A long queue plays a
+  little faster to catch up. Until today's games are over the card keeps checking; the LED says when the next
+  tip is.
+- **Replay first.** On load the days already played replay at 1.5–3× (a banner for each day, a jump ball on the
+  first), then the court idles: dribbling at the top of the key while more is to come, a jump ball before the
+  week starts, the winner jumping and the loser crying when it's final. Replay and Skip buttons sit under it.
+- **Streaks.** Three scores in a row without an answer and the team's player catches fire, and his shots leave a
+  fire trail, until the other team scores. The LED flashes ON FIRE.
+- **Reduce motion** jumps straight to the current score and draws one still frame.
+- Without the script the card still reads: the scoreboard, the floor's colours and the last three plays. Every
+  play is listed for screen readers.
+
+## The phone app (mobile/)
+
+The phone app is the same look in a phone's shape: a static site, no Streamlit. `tradecalc/mobile.py` builds it
+from the website's own pieces, so the two can't drift apart: the stylesheet is `arcade.css()` with
+`mobile/app.css` after it, the court is `livecourt.js` itself, and the players' looks and kits come from the
+same seeds (the snapshot's `app` section).
+
+- **Layout.** A scoreboard-black top bar (always dark, so the status bar's white text reads on it) with the
+  league, the week and the day; four tabs at the bottom (Game, Scores, Table, Heat), each a 9×9 pixel picture
+  that crackles with the same electric animation as the website's tabs when tapped. Both bars pad themselves
+  with the screen's safe areas (the notch, the home bar). One column on a phone, two from 700px.
+- **The court** is mounted by the app (`window.tcCourt.mount`) on a card it builds like `livecourt.card()`.
+  Every 40 seconds while one of the two teams' games is on, the app reads ESPN's box score and hands the court
+  the new plays with `court.feed()`, which plays only what's new: the court is never rebuilt mid-game.
+- **The play-by-play** is `mobile/plays.js`, a line-by-line port of `playbyplay.py`. They must agree: a test
+  runs both on the same box scores (folded weeks, stat corrections, a night read from team totals, several
+  looks at tonight's games) and compares every play.
+- **The icon** is a pixel ball over the hardwood on the Heat check's night colours, drawn in `mobile.py`. The
+  ball stays inside the middle 80% (a test checks it), so Android can crop the icon to any shape.
+- **Offline.** `sw.js` keeps the app's files (named with a version made from their contents, so a new build
+  replaces them all at once and the app offers "A new version is ready") and the last snapshot. ESPN's answers
+  are never kept by the worker; the app keeps finished days' box scores in the phone's storage so a replay
+  doesn't fetch them again.
+- **Paths are relative.** The app is served from `/Fantasy_Calculator/`, not the site's root.
 
 ## Rules that keep it working
 
 Streamlit sanitizes `st.html`, which sets these rules:
 
 - **No SVG.** It is removed. Sprites are drawn with CSS `box-shadow`, one shadow per pixel, in `em` so
-  `font-size` scales them. Colours can be CSS variables, which is how a headband follows the theme.
+  `font-size` scales them. Colours can be CSS variables, which is how a kit follows the side.
 - **No `<` anywhere in the stylesheet.** A style block that contains one is dropped whole. The counter's
   `@property` syntax is written `"\3c integer>"` for that reason. A test checks this.
 - **Escape every name.** Team and player names come from the league sites. Every string passes through
   `arcade.esc()`, and a test feeds in a `<script>` tag.
-- Only the theme watcher uses `unsafe_allow_javascript`. Its script is fixed and contains no data.
+- Two scripts use `unsafe_allow_javascript`: the theme watcher and the Matchup court (`ui/livecourt.js`).
+  Both are fixed text that contains no data. The court's data (names, plays, scores) travels as JSON in the
+  card's `data-court` attribute, and the script puts text on the page only through `textContent`.
+- **No `<` followed by a letter, digit, `_`, `/` or `!` in a script.** DOMPurify drops a script whose text looks
+  like markup, so comparisons are written with spaces (`a < b`). A test checks the court's script.
+- **The court's JSON escapes `<`, `>` and `&`** (as `\u003c` and so on) before it is escaped for the
+  attribute: DOMPurify drops an attribute that contains `-->` or a closing `</script>`. A test feeds in names
+  like `</script><script>…`.
+- The favicon is the app's ball, written by `sprites.py`. A test fails if the committed file doesn't match:
+
+```bash
+.venv/bin/python -m tradecalc.ui.sprites
+```

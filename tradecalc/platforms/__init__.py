@@ -123,13 +123,9 @@ def load(ref: LeagueRef, conn, cfg, creds: Credentials | None = None, force: boo
     (ingest.league.nba_layer) for platforms other than ESPN; built here if not given."""
     creds = creds or Credentials()
     if ref.platform == "espn":
-        from tradecalc.ingest.league import EspnClient, load_league
+        from tradecalc.ingest.league import load_league
 
-        home = _is_home(ref, cfg)
-        season = ref.season or int(cfg["league"]["season"])
-        client = EspnClient(conn, int(ref.league_id), season, cfg["data"]["espn_cache_ttl_hours"],
-                            cookies=creds.espn_cookies(), use_env=home)
-        return load_league(client, force=force)
+        return load_league(espn_client(ref, conn, cfg, creds), force=force)
     if nba is None:
         nba = nba_context(conn, cfg, force)
     if ref.platform == "demo":
@@ -145,6 +141,17 @@ def load(ref: LeagueRef, conn, cfg, creds: Credentials | None = None, force: boo
 
         return load_yahoo(ref, conn, cfg, nba, creds, force=force)
     raise UnsupportedLeague(f"{ref.platform} leagues aren't supported.")
+
+
+def espn_client(ref: LeagueRef, conn, cfg, creds: Credentials | None = None):
+    """The ESPN API client for an ESPN league: the visitor's cookies for a private league; the home league
+    may also use the ones in the environment."""
+    from tradecalc.ingest.league import EspnClient
+
+    creds = creds or Credentials()
+    season = ref.season or int(cfg["league"]["season"])
+    return EspnClient(conn, int(ref.league_id), season, cfg["data"]["espn_cache_ttl_hours"],
+                      cookies=creds.espn_cookies(), use_env=_is_home(ref, cfg))
 
 
 def nba_context(conn, cfg, force: bool = False):
