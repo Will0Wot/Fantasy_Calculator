@@ -95,7 +95,8 @@ class EspnClient:
             self._cred = hashlib.sha256(f"{cookies.get('espn_s2')}|{cookies.get('SWID')}".encode()).hexdigest()[:16]
         self.api_calls = 0
 
-    def _get(self, url: str, params=None, fantasy_filter: dict | None = None, ttl_s=None, force=False):
+    def _get(self, url: str, params=None, fantasy_filter: dict | None = None, ttl_s=None, force=False, store=True):
+        """store=False: don't keep the response in the cache (callers that keep a smaller version of it)."""
         key = json.dumps([url, params, fantasy_filter] + ([self._cred] if self._cred else []), sort_keys=True)
         if not force:
             hit = cache_get(self.conn, key, self.ttl_s if ttl_s is None else ttl_s)
@@ -119,7 +120,8 @@ class EspnClient:
             if r.status_code < 500 and r.status_code != 429:
                 r.raise_for_status()
                 data = r.json()
-                cache_put(self.conn, key, data)
+                if store:
+                    cache_put(self.conn, key, data)
                 return data
             time.sleep(delay)
             delay *= 2

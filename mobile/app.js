@@ -1,17 +1,21 @@
 /* The phone app (tradecalc/mobile.py builds it; see docs/design.md, "The phone app").
 
-   Four tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
+   Five tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
    ESPN's live scores, read straight from the phone:
      Game    your matchup as the live court (court.js, the website's court) and its projected final
-     Scores  every matchup of a week: live, final or ahead
+     Scores  every matchup of a week: live, final or ahead, and the week's trades
      Table   standings with expected records, and the season forecast
      Heat    every team as its pixel player, on fire or under a cloud
+     Shop    the coins every team earns (in the snapshot) buy your player's look (kept on this phone)
+   Every finished week has a recap for every team (its score, best players, coins and trades, played out like a
+   game's results screen), and every trade plays at center court.
    While NBA games are on, the app looks at ESPN every 40 seconds (plays.js turns the box scores into
    possessions); finished days are kept on the phone. Text reaches the page through esc() or textContent. */
 (() => {
   "use strict";
   const P = window.TCPlays;
   const ART = __ART__;
+  const SHOP = __SHOP__;
   const SITE = __SITE__;
   const VERSION = document.documentElement.getAttribute("data-v") || "dev";
   const MIN = 60e3;
@@ -32,6 +36,7 @@
   const S = {
     snap: null, snapAt: 0, team: store.get("team", null), tab: "game", watch: null, week: null,
     table: "standings", scores: {}, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
+    cat: "kit", tryOn: null, confirm: null, confirmTimer: 0, ward: null, jobs: [], showGen: 0, skipping: false, fresh: null,
   };
 
   // ------------------------------------------------------------------------------------------ numbers
@@ -127,24 +132,58 @@
 
   // ------------------------------------------------------------------------------------------ pixel players
   // The website's players (sprites.baller): the snapshot has each team's look and kit; the stylesheet has the art.
-  const lookOf = (t, i) => ((app().looks || {})[String(t)] || [])[i || 0] || ["crop", 2, 0, 0, "23"];
-  const kitOf = (t) => (app().kits || {})[String(t)] || ["#00a3ad", "#00737a", "#f4efe1", "#f4efe1", "#5b2a86", "#ffffff"];
+  // Your team wears what it bought in the Shop (kept on this phone); every other team wears its own.
+  const baseLook = (t, i) => ((app().looks || {})[String(t)] || [])[i || 0] || ["crop", 2, 0, 0, "23"];
+  const baseKit = (t) => (app().kits || {})[String(t)] || ["#00a3ad", "#00737a", "#f4efe1", "#f4efe1", "#5b2a86", "#ffffff"];
 
-  function baller(look, face, kit) {
-    const [hair, skin, hc, shades, number] = look;
-    const sk = ART.skins[skin] || ART.skins[2], num = String(number);
-    const style = "width:" + ART.size[0] + "em;height:" + ART.size[1] + "em;--sk:" + sk[0] + ";--skd:" + sk[1] +
-      ";--hr:" + (ART.hair[hc] || ART.hair[0]) + ";--j:" + kit[0] + ";--jd:" + kit[1] + ";--jt:" + kit[2] + ";--sh:" + kit[3] +
-      ";--she:" + kit[4] + ";--hb:" + (kit[5] || "#ffffff");
-    const digits = [...num].map((ch, i) => '<i class="tc-n tc-n' + (num.length === 2 ? i + 1 : 0) + " tc-d" + esc(ch) + '"></i>').join("");
-    const f = ART.faces.includes(face) ? face : "ready";
-    return '<span class="tc-px tc-bl tc-h-' + esc(hair) + " tc-m-" + f + '" style="' + esc(style) + '" aria-hidden="true">' +
-      '<i class="tc-l0"></i><i class="tc-l1"></i><i class="tc-l2"></i>' + (shades ? '<i class="tc-l3"></i>' : "") + digits + "</span>";
+  function dressed(t, w) {                       // [look, kit, gear]; w: what the player wears (default: yours, from the Shop)
+    const look = baseLook(t, 0).slice(), kit = baseKit(t).slice(), gear = {};
+    if (!w) {
+      if (t !== S.team) return [look, kit, gear];
+      w = wardrobe(t);
+    }
+    const on = w.on || {};
+    const val = (slot) => { const it = item(on[slot]); return it && it.slot === slot ? it.value : null; };
+    const k = val("kit"), sh = val("shoes"), band = val("band");
+    if (k) { kit[0] = k[0]; kit[1] = k[1]; kit[2] = k[2]; if (k[3]) gear.fx = k[3]; }
+    if (sh) { kit[3] = sh[0]; kit[4] = sh[1]; }
+    if (val("hair")) look[0] = val("hair");
+    if (val("dye")) look[2] = val("dye");
+    if (val("shades")) look[3] = 1;
+    if (band) { kit[5] = band; gear.band = 1; }
+    if (val("chain")) gear.chain = val("chain");
+    if (val("wrist")) gear.wrist = val("wrist");
+    if (val("aura")) gear.aura = val("aura");
+    if (item(on.number) && /^\d{1,2}$/.test(String(w.num))) look[4] = String(w.num);
+    return [look, kit, gear];
   }
 
+  function baller(look, face, kit, gear) {
+    const [hair, skin, hc, shades, number] = look, g = gear || {};
+    const sk = ART.skins[skin] || ART.skins[2], num = String(number);
+    const hr = typeof hc === "string" && hc.charAt(0) === "#" ? hc : ART.hair[hc] || ART.hair[0];
+    const style = "width:" + ART.size[0] + "em;height:" + ART.size[1] + "em;--sk:" + sk[0] + ";--skd:" + sk[1] +
+      ";--hr:" + hr + ";--j:" + kit[0] + ";--jd:" + kit[1] + ";--jt:" + kit[2] + ";--sh:" + kit[3] +
+      ";--she:" + kit[4] + ";--hb:" + (kit[5] || "#ffffff") + (g.chain ? ";--ch:" + g.chain : "") + (g.wrist ? ";--wb:" + g.wrist : "");
+    const digits = [...num].map((ch, i) => '<i class="tc-n tc-n' + (num.length === 2 ? i + 1 : 0) + " tc-d" + esc(ch) + '"></i>').join("");
+    const f = ART.faces.includes(face) ? face : "ready";
+    const fx = (g.fx ? " m-fx m-fx-" + g.fx : "") + (g.aura ? " m-aura m-aura-" + g.aura : "");
+    return '<span class="tc-px tc-bl tc-h-' + esc(hair) + " tc-m-" + f + esc(fx) + '" style="' + esc(style) + '" aria-hidden="true">' +
+      '<i class="tc-l0"></i><i class="tc-l1"></i><i class="tc-l2"></i>' + (shades ? '<i class="tc-l3"></i>' : "") +
+      (g.band ? '<i class="tc-l4"></i>' : "") + (g.chain ? '<i class="tc-l5"></i>' : "") + (g.wrist ? '<i class="tc-l6"></i>' : "") + digits + "</span>";
+  }
+  const player = (t, mood, w) => { const [look, kit, gear] = dressed(t, w); return baller(look, mood, kit, gear); };
+  const hairTop = (look) => (ART.hairTop[look[0]] === undefined ? 4 : ART.hairTop[look[0]]);
+
   function face(t, mood) {                       // the player's head and shoulders, for lists
-    const look = lookOf(t, 0), top = Math.max(0, (ART.hairTop[look[0]] || 4) - 1);
-    return '<span class="m-face" aria-hidden="true">' + baller(look, mood || "ready", kitOf(t)).replace('style="', 'style="top:-' + top + "em;") + "</span>";
+    const [look, kit, gear] = dressed(t), top = Math.max(0, hairTop(look) - 1);
+    return '<span class="m-face" aria-hidden="true">' + baller(look, mood || "ready", kit, gear).replace('style="', 'style="top:-' + top + "em;") + "</span>";
+  }
+
+  function courtLooks(t) {                       // the court's two players: yours with the hair, colour and shades it bought
+    const looks = ((app().looks || {})[String(t)] || []).map((l) => l.slice());
+    if (t === S.team && looks[0]) { const l = dressed(t)[0]; looks[0][0] = l[0]; looks[0][2] = l[2]; looks[0][3] = l[3]; }
+    return looks;
   }
 
   // ------------------------------------------------------------------------------------------ Game
@@ -168,7 +207,8 @@
     }
     const watch = g.mine ? "" : '<div class="m-watch"><span>Watching <b>' + esc(name(g.a)) + "</b> vs <b>" + esc(name(g.b)) +
       '</b></span><button class="m-chip" type="button" data-act="mine">My game</button></div>';
-    el.innerHTML = installBanner() + watch + '<div id="court-slot"><div class="tc-card m-empty">Warming up the court…</div></div>' +
+    el.innerHTML = installBanner() + watch + (g.mine ? tradeAlert() + recapBanner() : "") +
+      '<div id="court-slot"><div class="tc-card m-empty">Warming up the court…</div></div>' +
       projectionCard(g) + (g.mine ? seasonCard(g) : "");
     loadCourt(g);
   }
@@ -215,8 +255,7 @@
              tonight: st.line || (feed.status === "pregame" && feed.labels.length ? "Week " + g.w.number + " tips off " + title(feed.labels[0]) : ""),
              more: !!st.more, onAir: !!st.onAir,
              plays: feed.plays.map((p) => [p.id, p.day, p.team, p.who, p.jersey, p.pts, p.line, p.kind, p.live ? 1 : 0]),
-             teams: [{ name: name(g.a), looks: (app().looks || {})[String(g.a)] || [] },
-                     { name: name(g.b), looks: (app().looks || {})[String(g.b)] || [] }] };
+             teams: [{ name: name(g.a), looks: courtLooks(g.a) }, { name: name(g.b), looks: courtLooks(g.b) }] };
   }
 
   function courtRight(feed, st) {
@@ -334,7 +373,7 @@
       '<div class="m-week-name">Week ' + n + "<small>" + esc(span(w)) + "</small></div>" +
       '<button class="m-chip" type="button" data-week="' + (n + 1) + '" aria-label="Next week"' + (next ? "" : " disabled") + ">►</button></div>" +
       '<div class="m-status">' + status + "</div>" + (rows ? '<ul class="m-list">' + rows + "</ul>" : '<p class="m-empty">No games this week.</p>') +
-      (state === "live" ? '<p class="m-note">Scores are live from ESPN; win chances are from this morning\'s projection.</p>' : "");
+      (state === "live" ? '<p class="m-note">Scores are live from ESPN; win chances are from this morning\'s projection.</p>' : "") + tradesCard(n);
   }
 
   function matchupRow(n, w, state, a, b, i) {
@@ -351,6 +390,7 @@
       const w0 = won[0] ? 0 : won[1] ? 1 : -1;
       if (w0 >= 0 && typeof pre[w0] === "number" && pre[w0] < 0.45) foot = '<span class="m-upset">Upset · ' + esc(name(w0 ? b : a)) + " had " + pct(pre[w0]) + "</span>";
       else if (w0 < 0) foot = "<span>Tie</span>";
+      if (recapOf(n, a)) foot = (foot || "<span></span>") + '<button class="m-chip m-rc-chip" type="button" data-recap="' + n + "," + a + '">Recap ►</button>';
     } else if (state === "live") {
       pts = [soFar(n, a), soFar(n, b)];
       small = [a, b].map((t) => { const x = projOf(n, t); return x ? "proj " + n0(x.mean) : ""; });
@@ -429,11 +469,11 @@
   }
 
   function heatCard(f, i, playing) {             // ui/court.py's card
-    const t = f.team_id, look = lookOf(t, 0), top = ART.hairTop[look[0]] === undefined ? 4 : ART.hairTop[look[0]];
+    const t = f.team_id, [look, kit, gear] = dressed(t), top = hairTop(look);
     let scene = "";
     if (f.state === "fire") scene += '<span class="tc-px tc-fire"><i></i></span>';
     else if (f.state === "hot") scene += '<span class="tc-px tc-embers"><i></i></span>';
-    scene += baller(look, f.face, kitOf(t));
+    scene += baller(look, f.face, kit, gear);
     const wet = f.state === "rain" || f.state === "storm";
     scene += '<span class="tc-px tc-dball' + (wet ? " tc-rest" : "") + '"><i></i></span>';
     if (wet) {
@@ -464,6 +504,459 @@
       '<div class="tc-hc-body" aria-hidden="true"><div class="tc-hc-name">' + esc(name(t)) + '</div><div class="tc-hc-state ' + (TONE[f.state] || "") + '">' +
       esc(f.streak ? f.label + " · " + f.streak : f.label) + "</div>" + strip + (week ? '<div class="tc-hc-week">' + esc(week) + "</div>" : "") +
       (badges ? '<div class="tc-badges">' + badges + "</div>" : "") + "</div></div>";
+  }
+
+  // ------------------------------------------------------------------------------------------ the shop
+  // Coins: what a team has earned (the snapshot's, the same for everyone) less what it bought on this phone.
+  const ITEMS = new Map(SHOP.items.map(([id, cat, slot, nm, price, value]) => [id, { id, cat, slot, name: nm, price, value }]));
+  const item = (id) => (typeof id === "string" && ITEMS.get(id)) || null;
+  const BASE = { kit: "Team colours", shoes: "Team pair", hair: "Your own", dye: "Natural", aura: "No glow" };
+  const wKey = (t) => "shop." + (S.snap.season || "") + "." + t;
+
+  function wardrobe(t) {                         // what a team owns and wears on this phone: { own, on: {slot: id}, num }
+    if (S.ward && S.ward.t === t && S.ward.season === S.snap.season) return S.ward.w;
+    const raw = store.get(wKey(t), null) || {};
+    const own = (Array.isArray(raw.own) ? raw.own : []).filter((id, i, a) => item(id) && a.indexOf(id) === i);
+    const on = {};
+    if (raw.on && typeof raw.on === "object") {
+      for (const [slot, id] of Object.entries(raw.on)) { const it = item(id); if (it && it.slot === slot && own.includes(id)) on[slot] = id; }
+    }
+    const w = { own, on, num: /^\d{1,2}$/.test(String(raw.num)) ? String(raw.num) : null };
+    S.ward = { t, season: S.snap.season, w };
+    return w;
+  }
+
+  function saveWardrobe(t, w) {
+    store.set(wKey(t), w);
+    S.ward = null;
+    for (const tab of Object.keys(RENDER)) if (tab !== S.tab) S.dirty[tab] = true;      // your player is everywhere
+  }
+
+  const earnedOf = (t) => (app().coins || {})[String(t)] || { total: 0, weeks: [] };
+  const spentOf = (w) => w.own.reduce((n, id) => n + item(id).price, 0);
+  const coinsLeft = (t) => Math.max(0, earnedOf(t).total - spentOf(wardrobe(t)));
+  const coin = (px, spin, id) => '<span class="tc-px m-coin' + (spin ? " m-spin" : "") + '"' + (id ? ' id="' + id + '"' : "") +
+    ' style="font-size:' + px + 'px;width:8em;height:8em" aria-hidden="true"><i></i></span>';
+  const seenCoinsKey = (t) => "coinsSeen." + (S.snap.season || "") + "." + t;
+
+  function paintBadge() {                        // a dot on the Shop tab when new coins came in
+    const b = $("#tab-shop");
+    if (b && S.snap) b.classList.toggle("m-new", S.team !== null && earnedOf(S.team).total > store.get(seenCoinsKey(S.team), 0));
+  }
+
+  function renderShop() {
+    const el = $("#panel-shop");
+    if (S.team === null) {
+      el.innerHTML = '<div class="m-empty"><p>Pick your team to open the shop.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
+      return;
+    }
+    const t = S.team, w = wardrobe(t), e = earnedOf(t), spent = spentOf(w), left = Math.max(0, e.total - spent);
+    if (!S.fresh || S.fresh.t !== t || S.fresh.total !== e.total) {   // new since the last visit: shown all this visit
+      S.fresh = { t, total: e.total, n: Math.max(0, e.total - store.get(seenCoinsKey(t), 0)) };
+      store.set(seenCoinsKey(t), e.total);
+    }
+    const fresh = S.fresh.n;
+    paintBadge();
+    const wallet = '<div class="m-wallet" role="group" aria-label="' + esc(n0(left) + " coins to spend: " + n0(e.total) + " earned, " + n0(spent) + " spent") + '">' +
+      coin(4, true, "wallet-coin") + '<div class="m-wallet-n"><span class="m-led" id="wallet-n">' + n0(left) + "</span><small>Coins" +
+      (fresh ? ' · <span class="m-new-coins">+' + n0(fresh) + " new</span>" : "") + '</small></div><div class="m-wallet-sub">Earned ' + n0(e.total) +
+      "<br>Spent " + n0(spent) + "</div></div>";
+    const cats = '<div class="m-cats" role="group" aria-label="Shop sections">' + SHOP.cats.map(([k, label]) =>
+      '<button class="m-chip" type="button" data-cat="' + k + '" aria-pressed="' + (S.cat === k) + '">' + esc(label) + "</button>").join("") + "</div>";
+    el.innerHTML = wallet + '<div class="tc-card m-dress">' + dressCard(t, w, left) + "</div>" + cats +
+      '<div class="m-items">' + itemCards(t, w, S.cat, left) + "</div>" + earnings(t, e);
+  }
+
+  function dressCard(t, w, left) {               // your player, with what you're trying on
+    const it = item(S.tryOn), on = Object.assign({}, w.on);
+    if (it) on[it.slot] = it.id;
+    let bar;
+    if (!it) bar = '<p class="m-try-tip">Tap anything below to try it on. What you buy shows on your player all over the app (on the court: hair and shades).</p>';
+    else {
+      const price = "<span><b>" + esc(it.name) + "</b>" + coin(1.5) + " " + n0(it.price) + "</span>";
+      if (left >= it.price) {
+        const sure = S.confirm === it.id;
+        bar = '<div class="m-try">' + price + '<button class="m-btn m-btn-hi' + (sure ? " m-sure" : "") + '" type="button" data-act="buy">' + (sure ? "Tap to confirm" : "Buy") + "</button></div>";
+      } else bar = '<div class="m-try">' + price + '<button class="m-btn" type="button" disabled>Need ' + n0(it.price - left) + " more</button></div>";
+    }
+    return '<div class="tc-head"><span>' + esc(name(t)) + "</span><span>" + (it ? "Trying on" : "Your player") + "</span></div>" +
+      '<div class="m-stage"><div class="m-me">' + player(t, it ? "wow" : "happy", { on, num: w.num }) + "</div></div>" + bar + numberPicker(t, w);
+  }
+
+  function numberPicker(t, w) {
+    if (!w.own.includes("gear.number")) return "";
+    const n = w.num === null ? String(baseLook(t, 0)[4]) : w.num;
+    return '<div class="m-num-pick"><span>Your number</span><button class="m-chip" type="button" data-num="-1" aria-label="Number down">−</button>' +
+      '<span class="m-led" aria-live="polite">' + esc(n) + '</span><button class="m-chip" type="button" data-num="1" aria-label="Number up">+</button></div>';
+  }
+
+  function itemCards(t, w, cat, left) {
+    const out = [];
+    const art = (on) => '<span class="m-item-art">' + player(t, "ready", { on, num: w.num }) + "</span>";
+    if (BASE[cat]) {                             // back to the team's own
+      const on = Object.assign({}, w.on);
+      delete on[cat];
+      const wearing = !w.on[cat];
+      out.push('<button class="m-item" type="button" data-off="' + cat + '" aria-pressed="false" aria-label="' + esc(BASE[cat] + (wearing ? ", wearing" : ", free")) + '">' + art(on) +
+        '<span class="m-item-nm">' + esc(BASE[cat]) + "</span>" + (wearing ? '<span class="m-tag m-tag-on">Wearing</span>' : '<span class="m-tag">Free</span>') + "</button>");
+    }
+    for (const it of ITEMS.values()) {
+      if (it.cat !== cat) continue;
+      const on = Object.assign({}, w.on, { [it.slot]: it.id });
+      const owned = w.own.includes(it.id), wearing = w.on[it.slot] === it.id;
+      const tag = wearing ? '<span class="m-tag m-tag-on">Wearing</span>' : owned ? '<span class="m-tag">Owned</span>' :
+        '<span class="m-price' + (left < it.price ? " m-short" : "") + '">' + coin(1.5) + n0(it.price) + "</span>";
+      const label = it.name + (wearing ? ", wearing" + (it.cat === "gear" ? ": tap to take it off" : "") : owned ? ", owned: tap to wear it" : ", " + it.price + " coins: tap to try it on");
+      out.push('<button class="m-item" type="button" data-item="' + esc(it.id) + '" aria-pressed="' + (S.tryOn === it.id) + '" aria-label="' + esc(label) + '">' +
+        art(on) + '<span class="m-item-nm">' + esc(it.name) + "</span>" + tag + "</button>");
+    }
+    return out.join("");
+  }
+
+  function earnings(t, e) {
+    const rows = e.weeks.slice().reverse().map(([wk, n, items]) => {
+      const R = recapOf(wk, t);
+      const vs = R ? ({ W: "Won", L: "Lost", T: "Tied" }[R.result] || "Played") + " vs " + name(R.opp) : "Week " + wk;
+      const inner = '<span class="m-wk">Wk ' + wk + '</span><span class="m-vs">' + esc(vs) + "<small>" + esc(items.map((x) => x[0]).join(" · ")) +
+        '</small></span><span class="m-plus">+' + n0(n) + "</span>";
+      return "<li>" + (R ? '<button class="m-earn" type="button" data-recap="' + wk + "," + t + '" aria-label="' + esc("Week " + wk + ": " + vs + ", " + n + " coins. Opens the recap") + '">' +
+        inner + "</button>" : '<div class="m-earn">' + inner + "</div>") + "</li>";
+    }).join("");
+    const rules = (SHOP.rules || []).map(([label, n]) => "<li><span>" + esc(label) + "</span><b>+" + n0(n) + "</b></li>").join("");
+    return '<div class="m-h"><span>Your coins, week by week</span><b>Tap for the recap</b></div>' +
+      (rows ? '<ul class="m-earns">' + rows + "</ul>" : '<p class="m-empty">' + (app().coins ? "Your first coins come when week 1 is over." :
+        "Your coins arrive with the next morning update.") + "</p>") +
+      '<div class="m-h"><span>How coins are earned</span><b>Every week</b></div><ul class="m-rules">' + rules + "</ul>" +
+      '<p class="m-note">Coins come with the morning update and are the same for everyone. What you buy is saved on this phone.</p>';
+  }
+
+  function tapItem(id) {                         // not yours yet: try it on; yours: wear it (gear comes off with another tap)
+    const t = S.team, it = item(id);
+    if (t === null || !it) return;
+    const w = wardrobe(t);
+    S.confirm = null;
+    if (w.own.includes(id)) {
+      S.tryOn = null;
+      if (w.on[it.slot] !== id) w.on[it.slot] = id;
+      else if (it.cat === "gear") delete w.on[it.slot];
+      saveWardrobe(t, w);
+    } else S.tryOn = S.tryOn === id ? null : id;
+    renderShop();
+  }
+
+  function takeOff(slot) {
+    const t = S.team;
+    if (t === null) return;
+    const w = wardrobe(t);
+    S.tryOn = null;
+    S.confirm = null;
+    if (w.on[slot]) { delete w.on[slot]; saveWardrobe(t, w); }
+    renderShop();
+  }
+
+  function bumpNumber(d) {
+    const t = S.team;
+    if (t === null) return;
+    const w = wardrobe(t);
+    if (!w.own.includes("gear.number")) return;
+    const cur = +(w.num === null ? baseLook(t, 0)[4] : w.num) || 0;
+    w.num = String((((cur + d) % 100) + 100) % 100);
+    w.on.number = "gear.number";
+    saveWardrobe(t, w);
+    renderShop();
+  }
+
+  function buy(btn) {
+    const t = S.team, it = item(S.tryOn);
+    if (t === null || !it) return;
+    const w = wardrobe(t), before = coinsLeft(t);
+    if (w.own.includes(it.id) || before < it.price) return;
+    if (S.confirm !== it.id) {                   // two taps, so nothing is bought by accident
+      S.confirm = it.id;
+      clearTimeout(S.confirmTimer);
+      S.confirmTimer = setTimeout(() => { if (S.confirm === it.id) { S.confirm = null; if (S.tab === "shop") renderShop(); } }, 4000);
+      renderShop();
+      return;
+    }
+    const target = btn.getBoundingClientRect();
+    S.confirm = null;
+    S.tryOn = null;
+    w.own.push(it.id);
+    w.on[it.slot] = it.id;
+    saveWardrobe(t, w);
+    renderShop();
+    spendCoins(target, before, coinsLeft(t));
+    toast("Bought " + it.name + ". You're wearing it.");
+  }
+
+  function spendCoins(rect, before, after) {     // coins fly from the wallet to what you bought, and the count runs down
+    countUp($("#wallet-n"), before, after, 700, n0);
+    const src = $("#wallet-coin");
+    if (calm() || !src || !src.animate) return;
+    const a = src.getBoundingClientRect(), x0 = a.left + a.width / 2 - 8, y0 = a.top + a.height / 2 - 8;
+    const dx = rect.left + rect.width / 2 - 8 - x0, dy = rect.top + rect.height / 2 - 8 - y0;
+    for (let i = 0; i < 6; i++) {
+      const c = document.createElement("span");
+      c.className = "tc-px m-coin m-fly";
+      c.style.cssText = "font-size:2px;width:8em;height:8em;left:" + x0 + "px;top:" + y0 + "px";
+      c.innerHTML = "<i></i>";
+      document.body.appendChild(c);
+      const anim = c.animate([{ transform: "translate(0px, 0px)" },
+                              { transform: "translate(" + (dx / 2 + (i - 2.5) * 14) + "px, " + (dy / 2 - 46) + "px)", offset: 0.5 },
+                              { transform: "translate(" + dx + "px, " + dy + "px)", opacity: 0.3 }],
+                             { duration: 560 + i * 60, delay: i * 45, easing: "ease-in", fill: "forwards" });
+      anim.onfinish = () => c.remove();
+      setTimeout(() => c.remove(), 2500);
+    }
+  }
+
+  function countUp(el, from, to, ms, fmt) {      // a number running to its value (at once without motion, or when skipped)
+    if (!el) return;
+    const f = fmt || n0, gen = S.showGen;
+    if (calm() || S.skipping) { el.textContent = f(to); return; }
+    const t0 = performance.now();
+    let done = false;
+    const step = (now) => {
+      if (done || !el.isConnected) return;
+      const k = gen !== S.showGen ? 1 : Math.min(1, (now - t0) / ms);
+      el.textContent = f(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(step);
+      else done = true;
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { if (!done && el.isConnected) { done = true; el.textContent = f(to); } }, ms + 250);   // frames can stall
+  }
+
+  // ------------------------------------------------------------------------------------------ recaps and trades
+  // A recap plays like a game's results screen: the final score, the stamp, the best players, the coins, the trades.
+  const recapOf = (wk, t) => ((app().recaps || {})[String(wk)] || {})[String(t)] || null;
+  const tradeById = (id) => (app().trades || []).find((x) => x.id === id) || null;
+  const calm = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const RESULT = { W: ["Win", "w"], L: ["Loss", "l"], T: ["Tie", "t"] };
+  const seenKey = () => "seen." + (S.snap.season || "");
+  function seen() {
+    const s = store.get(seenKey(), null) || {};
+    return { recap: +s.recap || 0, trades: Array.isArray(s.trades) ? s.trades : [] };
+  }
+  function markSeen(kind, v) {
+    const s = seen();
+    if (kind === "recap") s.recap = Math.max(s.recap, v);
+    else if (!s.trades.includes(v)) s.trades = s.trades.concat([v]).slice(-80);
+    store.set(seenKey(), s);
+  }
+  function lastRecap(t) {
+    const wks = Object.keys(app().recaps || {}).map(Number).filter((k) => recapOf(k, t)).sort((a, b) => a - b);
+    return wks.length ? wks[wks.length - 1] : null;
+  }
+  const gets = (tr, t) => name(t) + " gets " + ((tr.got[String(t)] || []).map((p) => p[0]).join(", ") || "nothing");
+  function recAfter(t, wk) {                     // a team's record once week wk was over (a recap shows the record it had then)
+    const n = { W: 0, L: 0, T: 0 };
+    for (const [k, teams] of Object.entries(app().recaps || {})) {
+      const r = +k <= wk && teams[String(t)];
+      if (r && n[r.result] !== undefined) n[r.result]++;
+    }
+    return n.W + "-" + n.L + (n.T ? "-" + n.T : "");
+  }
+
+  function recapBanner() {                       // the Game tab: last week's recap, loud until it's been watched
+    if (S.team === null) return "";
+    const wk = lastRecap(S.team);
+    if (wk === null) return "";
+    const R = recapOf(wk, S.team), fresh = seen().recap < wk, res = RESULT[R.result] || ["Final", "t"];
+    return '<button class="m-recap-btn' + (fresh ? " m-fresh" : "") + '" type="button" data-recap="' + wk + "," + S.team + '">' +
+      '<span class="m-recap-k">' + (fresh ? "New · " : "") + "Week " + wk + " recap</span>" +
+      '<span class="m-recap-v">' + esc(res[0] + " " + n0(R.pts) + "–" + n0(R.opp_pts) + " vs " + name(R.opp) + (R.coins ? " · +" + n0(R.coins) + " coins" : "")) + "</span>" +
+      '<span class="m-go">Play ►</span></button>';
+  }
+
+  function tradeAlert() {                        // the Game tab: a trade of yours from the last ten days you haven't watched
+    if (S.team === null) return "";
+    const s = seen(), since = P.addDays(today(), -10);
+    const tr = (app().trades || []).filter((x) => x.teams.includes(S.team) && x.date >= since && !s.trades.includes(x.id)).pop();
+    if (!tr) return "";
+    const got = (tr.got[String(S.team)] || []).map((p) => p[0]), them = tr.teams.find((x) => x !== S.team);
+    return '<button class="m-alert" type="button" data-trade="' + esc(tr.id) + '"><span class="m-alert-k">Trade!</span>' +
+      '<span class="m-recap-v">' + esc((got.length ? "You got " + got.join(", ") : "A trade") + " from " + name(them)) + '</span><span class="m-go">Watch ►</span></button>';
+  }
+
+  function refreshBanners() {                    // after a recap or a trade was watched, without touching the court
+    const old = $$("#panel-game .m-alert, #panel-game .m-recap-btn");
+    if (!old.length) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = tradeAlert() + recapBanner();
+    old[0].replaceWith(...tmp.childNodes);
+    old.slice(1).forEach((x) => x.remove());
+  }
+
+  function tradesCard(n) {                       // the Scores tab: the week's trades
+    const list = (app().trades || []).filter((x) => x.week === n);
+    if (!list.length) return "";
+    return '<div class="m-h"><span>Trades this week</span><b>' + list.length + '</b></div><ul class="m-trades">' + list.map((tr) => {
+      let [a, b] = tr.teams;
+      if (b === S.team) [a, b] = [b, a];
+      return '<li><button class="m-trade-row' + (tr.teams.includes(S.team) ? " tc-me" : "") + '" type="button" data-trade="' + esc(tr.id) + '">' +
+        '<span class="m-tr-faces">' + face(a) + face(b) + '</span><span class="m-nm">' + esc(name(a)) + " ⇄ " + esc(name(b)) +
+        "<small>" + esc(md(tr.date) + " · " + gets(tr, a) + "; " + gets(tr, b)) + '</small></span><span class="m-go">Watch ►</span></button></li>';
+    }).join("") + "</ul>";
+  }
+
+  function tradeBlock(tr, t0) {                  // the trade at center court: both sides throw their cards across
+    let [a, b] = tr.teams;
+    if (b === S.team) [a, b] = [b, a];           // yours on the left
+    const got = (t) => tr.got[String(t)] || [];
+    const card = (from, to, cls) => {
+      const list = got(to), shown = list.slice(0, 3);
+      return '<div class="m-tr-card ' + cls + '" aria-hidden="true"><div class="m-tr-arc"><b><small>From </small>' + esc(name(from)) + "</b>" +
+        shown.map((p) => "<span>" + esc(p[0]) + (p[1] ? " <small>" + esc(p[1]) + "</small>" : "") + "</span>").join("") +
+        (list.length > shown.length ? "<span>+" + (list.length - shown.length) + " more</span>" : "") + "</div></div>";
+    };
+    return '<div class="m-trade" style="--t0:' + t0.toFixed(2) + 's">' +
+      '<div class="m-tr-court" role="img" aria-label="' + esc("Trade, " + md(tr.date) + ": " + gets(tr, a) + "; " + gets(tr, b)) + '">' +
+      '<div class="m-tr-led" aria-hidden="true">Trade!</div>' +
+      '<div class="m-tr-p m-tr-a" aria-hidden="true">' + player(a, "ready") + "</div>" +
+      '<div class="m-tr-p m-tr-b" aria-hidden="true">' + player(b, "ready") + "</div>" +
+      card(a, b, "m-tr-ca tc-f1") + card(b, a, "m-tr-cb tc-f2") +
+      '<div class="m-tr-spark" aria-hidden="true"><i></i><i></i></div></div>' +
+      '<ul class="m-tr-sum"><li class="tc-f1">' + esc(gets(tr, a)) + '</li><li class="tc-f2">' + esc(gets(tr, b)) + "</li></ul>" +
+      '<div class="m-tr-foot"><span>' + esc(title(P.dayLabel(tr.date))) + '</span><button class="m-chip" type="button" data-replay="' + esc(tr.id) + '">Replay</button></div></div>';
+  }
+
+  function cheer(scene) {                        // the throw is caught: both players grin
+    if (!scene || !scene.isConnected) return;
+    $$(".m-tr-p .tc-bl", scene).forEach((b) => { b.classList.remove("tc-m-ready"); b.classList.add("tc-m-grin"); });
+  }
+
+  function openTrade(id) {
+    const tr = tradeById(id);
+    if (!tr) return;
+    if (tr.teams.includes(S.team)) markSeen("trade", id);
+    openShow("Trade!", '<div class="m-show-body">' + tradeBlock(tr, 0.15) + "</div>");
+    later(2.2, () => cheer($("#show-body .m-trade")));
+  }
+
+  function replayTrade(btn) {
+    const old = btn.closest(".m-trade"), tr = tradeById(btn.dataset.replay);
+    if (!old || !tr) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = tradeBlock(tr, 0.1);
+    const fresh = tmp.firstElementChild;
+    old.replaceWith(fresh);
+    later(2.15, () => cheer(fresh));
+  }
+
+  function openRecap(wk, t) {
+    const R = recapOf(wk, t), w = weekNo(wk);
+    if (!R || !w) { toast("No recap for week " + wk + " yet"); return; }
+    if (t === S.team) markSeen("recap", wk);
+    const res = RESULT[R.result] || ["Final", "t"], top = R.top || [];
+    const best = Math.max(1, ...top.map((p) => +p[3] || 0));
+    const mood = { W: "grin", L: "sad" }[R.result] || "ready", theirs = { W: "sad", L: "grin" }[R.result] || "ready";
+    let at = 0;
+    const act = (html, step, tag, cls) => {
+      const el = tag || "div", s = "<" + el + ' class="m-act' + (cls ? " " + cls : "") + '" style="--d:' + at.toFixed(2) + 's">' + html + "</" + el + ">";
+      at += step;
+      return s;
+    };
+    let h = act('<div class="m-rc-title"><span class="m-rc-wk">Week ' + wk + "</span><small>" + esc(span(w)) + " · " +
+      esc(t === S.team ? "your recap" : name(t)) + "</small></div>", 0.45);
+    const side = (x, k, m, pts) => '<div class="m-rc-side tc-f' + k + '">' + face(x, m) + '<span class="m-rc-nm">' + esc(name(x)) + "<small>" + esc(recAfter(x, wk)) +
+      '</small></span><span class="m-rc-pts" data-to="' + (+pts || 0) + '">0</span></div>';
+    h += act('<div class="m-rc-board">' + side(t, 1, mood, R.pts) + '<div class="m-rc-mid">vs</div>' + side(R.opp, 2, theirs, R.opp_pts) + "</div>", 1.45);
+    h += act('<div class="m-stamp m-stamp-' + res[1] + '">' + esc(res[0]) + "</div>", 0.6);
+    if (top.length) {
+      h += act('<div class="m-h"><span>Top performers</span><b>Fantasy pts</b></div>', 0.3);
+      h += '<ol class="m-top5">' + top.map((p, i) => act('<span class="m-rk">' + (i + 1) + '</span><span class="m-nm">' + esc(p[0]) +
+        (i === 0 ? '<span class="m-mvp">MVP</span>' : "") + "<small>" + esc([p[1], p[2] + (p[2] === 1 ? " game" : " games"), p[4]].filter(Boolean).join(" · ")) +
+        '</small></span><span class="m-pts" data-to="' + (+p[3] || 0) + '">0</span><span class="m-bar" style="--p:' + (100 * (+p[3] || 0) / best).toFixed(1) + '"><i></i></span>', 0.35, "li")).join("") + "</ol>";
+    } else h += act('<p class="m-small">Each player\'s points for this week arrive with the next morning update.</p>', 0.3);
+    if (typeof R.coins === "number") {
+      const items = ((earnedOf(t).weeks || []).find((x) => x[0] === wk) || [0, 0, []])[2];
+      at += 0.15;
+      h += act('<div class="m-h"><span>Coins earned</span>' + (t === S.team ? "<b>" + n0(coinsLeft(t)) + " to spend</b>" : "") + "</div>" +
+        '<div class="m-rc-coins">' + coin(4, true) + '<span class="m-rc-plus" data-to="' + R.coins + '" data-plus="1">+0</span></div>' +
+        '<ul class="m-rc-items">' + items.map(([k, n]) => "<li><span>" + esc(k) + "</span><b>+" + n0(n) + "</b></li>").join("") + "</ul>" +
+        (t === S.team ? '<div class="m-row-btns"><button class="m-btn" type="button" data-act="to-shop">Spend them in the Shop</button></div>' : ""), 1.0);
+    }
+    const trades = (R.trades || []).map(tradeById).filter(Boolean);
+    let tradeAt = null;
+    if (trades.length) {
+      h += act('<div class="m-h"><span>' + (trades.length > 1 ? trades.length + " trades this week" : "Trade!") + "</span></div>", 0.3);
+      tradeAt = at + 0.2;
+      h += act(tradeBlock(trades[0], tradeAt), 3.0);
+      if (trades.length > 1) {
+        h += act('<ul class="m-trades">' + trades.slice(1).map((tr) => {
+          const o = tr.teams.find((x) => x !== t);
+          return '<li><button class="m-trade-row" type="button" data-trade="' + esc(tr.id) + '"><span class="m-tr-faces">' + face(t) + face(o) + '</span><span class="m-nm">' +
+            esc("With " + name(o)) + "<small>" + esc(md(tr.date) + " · " + gets(tr, t)) + '</small></span><span class="m-go">Watch ►</span></button></li>';
+        }).join("") + "</ul>", 0.3);
+      }
+    }
+    const mvp = Object.entries((app().recaps || {})[String(wk)] || {}).filter(([, r]) => r.top && r.top.length)
+      .map(([k, r]) => [+k, r.top[0]]).sort((x, y) => y[1][3] - x[1][3])[0];
+    if (mvp) h += act('<p class="m-rc-mvp">Player of the week, league-wide: <b>' + esc(mvp[1][0]) + "</b>, " + esc(fmt1(mvp[1][3])) + " for " + esc(name(mvp[0])) + "</p>", 0.2);
+    const prev = recapOf(wk - 1, t) ? wk - 1 : null, next = recapOf(wk + 1, t) ? wk + 1 : null;
+    h += '<div class="m-rc-nav">' + (prev ? '<button class="m-chip" type="button" data-recap="' + prev + "," + t + '">◄ Wk ' + prev + "</button>" : "<span></span>") +
+      '<button class="m-chip" type="button" data-recap="' + wk + "," + R.opp + '">Their recap</button>' +
+      (next ? '<button class="m-chip" type="button" data-recap="' + next + "," + t + '">Wk ' + next + " ►</button>" : "<span></span>") + "</div>";
+    openShow("Week " + wk + " recap", '<div class="m-show-body">' + h + "</div>");
+    $$("#show-body [data-to]").forEach((el) => {
+      const a = el.closest(".m-act"), d = a ? parseFloat(a.style.getPropertyValue("--d")) || 0 : 0, plus = el.hasAttribute("data-plus");
+      later(d + 0.15, () => countUp(el, 0, +el.dataset.to, plus ? 700 : 1100, plus ? (v) => "+" + n0(v) : fmt1));
+    });
+    if (tradeAt !== null) later(tradeAt + 2.05, () => cheer($("#show-body .m-trade")));
+  }
+
+  // ------------------------------------------------------------------------------------------ the show (recaps, trades)
+  function openShow(heading, html) {
+    stopJobs();
+    S.showGen++;
+    const el = $("#show");
+    $("#show-title").textContent = heading;
+    $("#show-body").innerHTML = html;
+    el.classList.toggle("m-calm", calm());
+    el.classList.remove("m-skip");
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    const card = $(".m-show-card", el);
+    card.scrollTop = 0;
+    card.focus();
+  }
+
+  function closeShow() {
+    const el = $("#show");
+    if (el.hidden) return false;
+    stopJobs();
+    S.showGen++;
+    el.hidden = true;
+    $("#show-body").innerHTML = "";
+    document.documentElement.classList.remove("m-lock");
+    refreshBanners();
+    return true;
+  }
+
+  function stopJobs() { S.jobs.forEach((j) => clearTimeout(j.id)); S.jobs = []; }
+
+  function later(sec, fn) {                      // a step of the show, sec seconds in (at once without motion, or when skipped)
+    if (calm() || S.skipping) { fn(); return; }
+    const job = { fn, id: 0 };
+    job.id = setTimeout(() => { S.jobs = S.jobs.filter((j) => j !== job); fn(); }, sec * 1000);
+    S.jobs.push(job);
+  }
+
+  function skipShow() {                          // everything to its end: animations finished, numbers at their values
+    const el = $("#show"), body = $("#show-body");
+    if (el.hidden) return;
+    S.skipping = true;
+    S.showGen++;
+    if (body.getAnimations) {
+      for (const an of body.getAnimations({ subtree: true })) {
+        try { if (isFinite(an.effect.getComputedTiming().endTime)) an.finish(); } catch (e) { /* an endless one: it keeps going */ }
+      }
+    } else el.classList.add("m-skip");
+    const jobs = S.jobs;
+    S.jobs = [];
+    jobs.forEach((j) => { clearTimeout(j.id); j.fn(); });
+    S.skipping = false;
   }
 
   // ------------------------------------------------------------------------------------------ the menu
@@ -531,7 +1024,7 @@
   }
 
   // ------------------------------------------------------------------------------------------ tabs and the top bar
-  const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat };
+  const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop };
 
   function show(tab, zap) {
     S.tab = tab;
@@ -551,6 +1044,7 @@
       if (t === S.tab) RENDER[t]();
       else S.dirty[t] = true;
     }
+    paintBadge();
   }
 
   function paintSub() {
@@ -621,6 +1115,8 @@
       if (t.dataset.team) {
         S.team = +t.dataset.team;
         S.watch = null;
+        S.tryOn = null;
+        S.confirm = null;
         store.set("team", S.team);
         $$(".m-team").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
         if ($("#sheet").dataset.mode === "pick") closeMenu();
@@ -634,6 +1130,13 @@
         return;
       }
       if (t.dataset.week) { S.week = +t.dataset.week; renderScores(); return; }
+      if (t.dataset.cat) { S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
+      if (t.dataset.item) { tapItem(t.dataset.item); return; }
+      if (t.dataset.off) { takeOff(t.dataset.off); return; }
+      if (t.dataset.num) { bumpNumber(+t.dataset.num); return; }
+      if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); openRecap(wk, tm); return; }
+      if (t.dataset.trade) { openTrade(t.dataset.trade); return; }
+      if (t.dataset.replay) { replayTrade(t); return; }
       if (t.dataset.table) { S.table = t.dataset.table; renderTable(); return; }
       if (t.dataset.watch) {
         const [a, b] = t.dataset.watch.split(",").map(Number);
@@ -643,11 +1146,15 @@
         return;
       }
       const act = t.dataset.act;
-      if (act === "mine") { S.watch = null; renderGame(); }
+      if (act === "buy") buy(t);
+      else if (act === "skip-show") skipShow();
+      else if (act === "close-show") closeShow();
+      else if (act === "to-shop") { closeShow(); show("shop", true); }
+      else if (act === "mine") { S.watch = null; renderGame(); }
       else if (act === "no-tip") { store.set("noInstallTip", true); const b = t.closest(".m-banner"); if (b) b.remove(); }
       else if (act === "install" && S.install) { S.install.prompt(); S.install = null; }
     });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow()) closeMenu(); });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     window.addEventListener("online", () => { S.offline = false; tick(true); });
     window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.install = e; });
@@ -680,6 +1187,7 @@
     pruneDays(curWeek().number);
     paintSub();
     show("game");
+    paintBadge();
     if (S.team === null) openMenu("pick");
     tick(true);
     setInterval(tick, P.POLL_S * 1000);

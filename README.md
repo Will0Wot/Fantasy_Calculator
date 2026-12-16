@@ -78,6 +78,18 @@ Details and rules for changing it: `docs/design.md`.
 on the pixel court (live while NBA games are on), every matchup's score and win chance, the standings and the
 season forecast, and the Heat check. Pick your team once; the app remembers it.
 
+- **Weekly recaps.** Every team gets one for every finished week: the final score, the win or loss, its five best
+  players (points, games and stat line), the coins it earned and its trades. Your newest recap waits on the Game
+  tab; any team's is a tap away on the Scores tab ("Recap ►").
+- **Trades** play out at center court: the two players throw their cards across and the cards cross mid-court.
+  A trade of yours shows on the Game tab until you've watched it; every week's trades are on the Scores tab.
+- **The Shop** (fifth tab). Every finished week pays coins: 20 for playing it (10 when it's a second loss in a
+  row or more, so less but never nothing, and never taken away), 80 for a win, 40 for a tie, 25 more for two wins
+  in a row, 50 more for three or more, 25 for the week's top score and 25 for an upset win (under 45% to win
+  before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, hair and its colour,
+  shades, a headband, a chain, sweatbands, your own number and a glow. What you buy shows on your player all over
+  the app (on the court: hair and shades). Coins are the same for everyone; what you buy is saved on your phone.
+
 **Put it on your home screen** and it opens full screen with its own icon, like any app:
 
 - **iPhone:** open the link in Safari, tap the Share button (the square with the arrow), then
@@ -86,8 +98,10 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
 
 How it works: a static site in `mobile/` built by `python -m tradecalc.mobile` (standard library only) with the
 morning snapshot (`discord-bot/data/snapshot.json`, which also carries the app's extras: team looks, the Heat
-check and tip-off times). Projections, odds and the forecast come from that morning's numbers; scores and the
-court come straight from ESPN in the phone's browser, so the league must be public on ESPN.
+check, tip-off times, coins, recaps and trades). Projections, odds and the forecast come from that morning's
+numbers; scores and the court come straight from ESPN in the phone's browser, so the league must be public on
+ESPN. The recaps and trades come from `tradecalc track` (below); the Shop's catalog is `tradecalc/shop.py` and
+the coin rules `tradecalc/coins.py`.
 `.github/workflows/pages.yml` publishes it on GitHub Pages whenever its files change and after each morning's
 Season tracker run. It keeps working offline with the last numbers it saw. To try it locally:
 
@@ -183,7 +197,11 @@ the commands. One-time setup: [`discord-bot/README.md`](discord-bot/README.md).
 
 `.github/workflows/track.yml` runs `tradecalc track` every morning on GitHub Actions (9:17 AM ET,
 before any tip-off) and commits `tracking/<season>/matchups.csv`, `players.csv` and `standings.csv`.
-Predictions made before a week starts are frozen; results are filled in when the week ends. The app's
+Predictions made before a week starts are frozen; results are filled in when the week ends. The same run
+writes the phone app's weekly recaps from ESPN's day-by-day box scores: `player_weeks.csv` (every player's
+games, points and stats for each team in each finished week; they add up to the team's score) and
+`trades.csv` (every traded player: players who changed teams overnight without a free-agent or waiver pickup
+to explain it). Finished days are kept in the cache, so each morning fetches only the last few days. The app's
 **Season tracker** tab has two views:
 - **Team scorecard:** any team's weeks, projected against actual. Click a week to see it player by player: each
   player's gap, split into games (missed or extra) and points per game, plus the outliers. It also shows the

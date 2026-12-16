@@ -34,7 +34,30 @@ def fixture_snapshot() -> dict:
         {"week": 1, "home": 3, "away": 4, "home_total": 900.0, "away_total": 950.0, "winner": "UNDECIDED"},
     ]
     pred = pd.DataFrame({"kind": "pre-week", "week": 1, "team_id": [1, 2, 3, 4], "win_prob": [0.3, 0.7, 0.6, 0.4]})
-    return DB.snapshot(st, n_forecast=2000, now=datetime(2026, 11, 2, 8, 17, tzinfo=ET), predictions=pred)
+    return DB.snapshot(st, n_forecast=2000, now=datetime(2026, 11, 2, 8, 17, tzinfo=ET), predictions=pred,
+                       recaps=fixture_recaps())
+
+
+def fixture_recaps() -> dict:
+    """The weekly recaps' tables for the fixture: team 1's two best players in week 1, and a trade with team 3."""
+    import pandas as pd
+
+    from tradecalc import recap
+
+    line = {"pts": 0, "reb": 0, "ast": 0, "stl": 0, "blk": 0, "tpm": 0}
+    pw = pd.DataFrame([
+        {"week": 1, "team_id": 1, "espn_id": 10, "player": "P10", "pro_team": "AAA", "games": 3, "points": 120.5,
+         **line, "pts": 60, "reb": 20, "ast": 10},
+        {"week": 1, "team_id": 1, "espn_id": 11, "player": "P11", "pro_team": "AAA", "games": 2, "points": 80.0,
+         **line, "pts": 40, "tpm": 4},
+    ], columns=recap.WEEK_COLS)
+    trades = pd.DataFrame([
+        {"trade": "2026-10-29-1-3", "week": 1, "date": "2026-10-29", "team_id": 1, "from_team": 3, "espn_id": 30,
+         "player": "P30", "pro_team": "CCC"},
+        {"trade": "2026-10-29-1-3", "week": 1, "date": "2026-10-29", "team_id": 3, "from_team": 1, "espn_id": 12,
+         "player": "P12", "pro_team": "AAA"},
+    ], columns=recap.TRADE_COLS)
+    return {"player_weeks": pw, "trades": trades}
 
 
 @pytest.fixture

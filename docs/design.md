@@ -166,9 +166,25 @@ from the website's own pieces, so the two can't drift apart: the stylesheet is `
 same seeds (the snapshot's `app` section).
 
 - **Layout.** A scoreboard-black top bar (always dark, so the status bar's white text reads on it) with the
-  league, the week and the day; four tabs at the bottom (Game, Scores, Table, Heat), each a 9×9 pixel picture
-  that crackles with the same electric animation as the website's tabs when tapped. Both bars pad themselves
-  with the screen's safe areas (the notch, the home bar). One column on a phone, two from 700px.
+  league, the week and the day; five tabs at the bottom (Game, Scores, Table, Heat, Shop), each a 9×9 pixel
+  picture that crackles with the same electric animation as the website's tabs when tapped. Both bars pad
+  themselves with the screen's safe areas (the notch, the home bar). One column on a phone, two from 700px.
+- **The Shop** dresses your team's player. The catalog (`tradecalc/shop.py`) is built into `app.js`; each item
+  fills one slot (jersey, shoes, hair, hair colour, shades, headband, chain, sweatbands, number, glow). The
+  jersey and shoes are the kit's colour variables, so a purchase recolours the same sprite; the gear the
+  website's player doesn't have (headband over any hair, chain, sweatbands) is three more box-shadow layers
+  (`tc-l4`–`tc-l6`) drawn in variables too. The special jerseys flip their colour variables in `steps()`
+  keyframes (custom properties animate discretely), and a glow is a stepped `drop-shadow`. Your player wears it
+  all everywhere a sprite of your team appears; the court takes the hair, its colour and the shades (its
+  jerseys stay in the two sides' colours). Owned items and what's worn live in `localStorage`
+  (`tc.shop.<season>.<team>`); coins come with the snapshot (`tradecalc/coins.py`), so nobody can grant
+  themselves more. Buying takes two taps; the coins fly from the wallet to the item.
+- **Recaps and trades** open full screen like a game's results screen. Each part enters in turn (a CSS delay
+  per act): the week and its dates, both faces with the scores counting up, the stamp (WIN, LOSS, TIE), the top
+  five with growing bars, the coins, then the trades. A trade is an original center-court scene: the two
+  players step in, each throws a card listing what the other side gets, the cards cross with a spark, "TRADE!"
+  lights up and both grin. Skip finishes every animation at once; with reduced motion the page starts at its
+  end (each element's resting style is its final state).
 - **The court** is mounted by the app (`window.tcCourt.mount`) on a card it builds like `livecourt.card()`.
   Every 40 seconds while one of the two teams' games is on, the app reads ESPN's box score and hands the court
   the new plays with `court.feed()`, which plays only what's new: the court is never rebuilt mid-game.
