@@ -128,7 +128,7 @@ PRIMARY, PRIMARY p { color: var(--tc-on-hi) !important; }
 .tc-sad .tc-bob { animation: tc-sag .5s steps(2) 2.1s both; }
 .tc-wow .tc-bob { animation: tc-shake .3s steps(3) 2.1s 3; }
 .tc-crown { position: absolute; left: 50%; top: 0; transform: translateX(-50%); animation: tc-drop .5s steps(5) 2s both; }
-.tc-name { font: 16px/1.25 var(--tc-font); margin-top: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.tc-name { font: 16px/1.25 var(--tc-font); margin-top: 6px; max-width: 100%; overflow-wrap: break-word; }
 .tc-name::after { content: ""; display: block; width: 3em; height: 4px; margin: 4px auto 0; background: var(--tc-side); }
 .tc-sub, .tc-detail { font-size: .8rem; line-height: 1.3; color: var(--tc-muted); min-height: 1.3em; }
 .tc-score { font: 32px/1.15 var(--tc-font); margin-top: 6px; white-space: nowrap; }
@@ -170,9 +170,10 @@ PRIMARY, PRIMARY p { color: var(--tc-on-hi) !important; }
 
 /* ---- banners --------------------------------------------------------------------------------- */
 .tc-flag { display: flex; align-items: center; gap: 16px; }
+.tc-flag > div:last-child { min-width: 0; }
 .tc-flag .tc-icon { flex: none; animation: tc-drop .5s steps(5) .2s both; }
 .tc-kicker { font: 12px/1.5 var(--tc-font); color: var(--tc-muted); text-transform: uppercase; letter-spacing: .04em; }
-.tc-big { font: 24px/1.25 var(--tc-font); overflow-wrap: anywhere; animation: tc-pop .4s steps(4) .45s both; }
+.tc-big { font: 24px/1.25 var(--tc-font); overflow-wrap: break-word; animation: tc-pop .4s steps(4) .45s both; }
 .tc-small { font-size: .9rem; margin-top: 2px; }
 
 @container (max-width: 520px) {
@@ -180,6 +181,11 @@ PRIMARY, PRIMARY p { color: var(--tc-on-hi) !important; }
   .tc-name { font-size: 12px; }
   .tc-mascot { font-size: 3px !important; }
   .tc-big { font-size: 16px; }
+}
+/* A narrow title card (two side by side on a mid-size screen): the picture goes above the words, so a
+   long team name gets the card's full width instead of breaking mid-word. */
+@container (max-width: 380px) {
+  .tc-flag { flex-direction: column; align-items: flex-start; gap: 8px; }
 }
 
 @keyframes tc-in-l { from { transform: translateX(-140%); opacity: 0; } }

@@ -19,10 +19,6 @@ import streamlit as st  # noqa: E402
 
 st.set_page_config(page_title="Trade Calculator", page_icon="🏀", layout="wide")
 
-from tradecalc.ui import arcade  # noqa: E402
-
-arcade.inject(st)                 # retro arcade look: pixel font, chunky panels, animations
-
 # Streamlit secrets -> environment: ESPN cookies for the default league, needed only if it's private.
 try:
     for _k in ("ESPN_S2", "SWID"):
@@ -52,6 +48,11 @@ def _drop_stale_code() -> None:
 
 
 _drop_stale_code()
+
+# After _drop_stale_code, so the first run after a code update already gets the new stylesheet.
+from tradecalc.ui import arcade  # noqa: E402
+
+arcade.inject(st)                 # retro arcade look: pixel font, chunky panels, animations
 
 from tradecalc.clock import league_today, league_tz  # noqa: E402
 from tradecalc.session import load_state  # noqa: E402
