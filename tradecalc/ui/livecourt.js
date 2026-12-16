@@ -907,7 +907,8 @@
       if (c) return c;
       if (this.sprites.size > 600) this.sprites.clear();
       const g = grid(a.look, arms, legs, a.face), side = this.col[a.team], sk = SPR.skins[a.look[1]] || SPR.skins[0];
-      const pal = { K: INK, W: "#ffffff", B: "#5aaeff", s: sk[0], d: sk[1], h: SPR.hairColors[a.look[2]] || INK, A: "#ffffff",
+      const hc = a.look[2], hair = typeof hc === "string" && hc.charAt(0) === "#" ? hc : SPR.hairColors[hc];   // a colour from the phone app's shop, or one of the sprites'
+      const pal = { K: INK, W: "#ffffff", B: "#5aaeff", s: sk[0], d: sk[1], h: hair || INK, A: "#ffffff",
                     J: side[0], j: side[1], T: INK, E: "#f4efe1", e: side[1] };
       const made = canvas(20, 35), x2 = made[1];
       c = made[0];

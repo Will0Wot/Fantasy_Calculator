@@ -183,9 +183,10 @@ def _pairs(state, week, teams) -> list[list[int]]:
     return out
 
 
-def snapshot(state, n_forecast: int = 10000, now: datetime | None = None, predictions=None) -> dict:
+def snapshot(state, n_forecast: int = 10000, now: datetime | None = None, predictions=None, recaps=None) -> dict:
     """Everything the bot answers from (see module docstring). predictions: the season tracker's
-    matchups table (default: tracking/<season>/matchups.csv) for the expected wins so far."""
+    matchups table (default: tracking/<season>/matchups.csv) for the expected wins so far; recaps: the weekly
+    recaps' tables for the phone app (default: recap.load(), tracking/<season>/)."""
     from tradecalc.clock import league_tz
     from tradecalc.trade.matchup import p_win, week_dist
     from tradecalc import tracking
@@ -260,7 +261,7 @@ def snapshot(state, n_forecast: int = 10000, now: datetime | None = None, predic
     try:
         from tradecalc.mobile import app_data
 
-        snap["app"] = app_data(state)
+        snap["app"] = app_data(state, pre=pre_p, recap_tables=recaps)
     except Exception as e:  # noqa: BLE001 - the phone app's extras never cost the bot its data
         import sys
 

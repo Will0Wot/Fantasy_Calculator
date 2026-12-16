@@ -392,7 +392,8 @@ def audit(quick: bool = typer.Option(False, help="Fewer mock leagues and matchup
 def track(excel: str = typer.Option(None, help="Also write the Excel workbook to this path."),
           today: str = typer.Option(None, help="Pretend today is YYYY-MM-DD.")):
     """Season tracker: record the model's predictions now (before games are played) and fill in
-    real results for finished weeks. Writes tracking/<season>/*.csv; run it daily."""
+    real results for finished weeks; then the phone app's weekly recaps and trades. Writes
+    tracking/<season>/*.csv; run it daily."""
     from pathlib import Path as _P
 
     from tradecalc import tracking
@@ -402,6 +403,12 @@ def track(excel: str = typer.Option(None, help="Also write the Excel workbook to
     season = cfg["league"]["nba_season"]
     tables = tracking.run(st, conn, season, log=typer.echo)
     typer.echo(f"Saved {tracking.season_dir(season)}")
+    try:                                     # recap.py: each finished week's best players, and the trades
+        from tradecalc import recap
+
+        recap.update(st, season, _client(cfg, conn), log=typer.echo)
+    except Exception as e:  # noqa: BLE001 - the recaps never cost the tracker its tables
+        typer.secho(f"recaps skipped ({type(e).__name__}: {e})", fg="yellow", err=True)
     sm = tracking.summary(tables)
     if len(sm):
         typer.echo(sm.to_string(index=False))

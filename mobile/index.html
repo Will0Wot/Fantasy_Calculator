@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="__NIGHT__">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Your fantasy basketball league on your phone: this week's game played out live, every score, the standings and who's on fire.">
+<meta name="description" content="Your fantasy basketball league on your phone: this week's game played out live, every score, the standings, who's on fire, weekly recaps and a shop for your player.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -42,6 +42,7 @@
     <section class="m-panel" id="panel-scores" role="tabpanel" aria-labelledby="tab-scores" hidden></section>
     <section class="m-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden></section>
     <section class="m-panel" id="panel-heat" role="tabpanel" aria-labelledby="tab-heat" hidden></section>
+    <section class="m-panel" id="panel-shop" role="tabpanel" aria-labelledby="tab-shop" hidden></section>
     <div class="m-boot" id="boot">
       <span class="tc-px tc-dball m-boot-ball"><i></i></span>
       <p class="tc-pixel">Warming up…</p>
@@ -53,6 +54,7 @@
     <button class="m-tab" type="button" role="tab" id="tab-scores" data-tab="scores" aria-controls="panel-scores" aria-selected="false">__GLYPH_SCORES__<span>Scores</span></button>
     <button class="m-tab" type="button" role="tab" id="tab-table" data-tab="table" aria-controls="panel-table" aria-selected="false">__GLYPH_TABLE__<span>Table</span></button>
     <button class="m-tab" type="button" role="tab" id="tab-heat" data-tab="heat" aria-controls="panel-heat" aria-selected="false">__GLYPH_HEAT__<span>Heat</span></button>
+    <button class="m-tab" type="button" role="tab" id="tab-shop" data-tab="shop" aria-controls="panel-shop" aria-selected="false">__GLYPH_SHOP__<span>Shop</span><i class="m-dot" aria-hidden="true"></i></button>
   </nav>
 </div>
 
@@ -64,6 +66,17 @@
       <button type="button" class="m-chip" data-close>Close</button>
     </div>
     <div id="sheet-body"></div>
+  </div>
+</div>
+
+<div class="m-show" id="show" role="dialog" aria-modal="true" aria-labelledby="show-title" hidden>
+  <div class="m-show-card" tabindex="-1">
+    <div class="m-show-head">
+      <h2 id="show-title">Recap</h2>
+      <button type="button" class="m-chip" data-act="skip-show">Skip</button>
+      <button type="button" class="m-chip" data-act="close-show">Close</button>
+    </div>
+    <div id="show-body"></div>
   </div>
 </div>
 

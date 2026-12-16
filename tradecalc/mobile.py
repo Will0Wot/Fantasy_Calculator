@@ -1,12 +1,16 @@
 """The phone app: a small web app (mobile/) that people open from a link and add to their home screen, where it
 runs full screen with its own icon on iPhone and Android. GitHub Pages serves it for free.
 
-It shows the home league the way the website does, sized for a phone, in four tabs:
+It shows the home league the way the website does, sized for a phone, in five tabs:
   Game    this week's matchup as the live court (the Matchup tab's court; the phone reads ESPN's box scores
           itself, so every point is a basket as it happens), the projected final and the weeks still to play
-  Scores  every matchup of a week: live totals and win chances, finals with the upsets, the weeks ahead
+  Scores  every matchup of a week: live totals and win chances, finals with the upsets, the weeks ahead, and
+          the week's trades
   Table   the standings with the record each team was expected to have, and the season forecast
   Heat    the Heat check: every team as its pixel player, on fire or under a cloud
+  Shop    coins for wins and streaks (coins.py) buy your pixel player jerseys, shoes, hair and gear (shop.py)
+Every team gets a recap of each finished week (its score, its best players, the coins it earned and any trade,
+played out at center court: recap.py), from the Game tab, a finished week's scores or the Shop.
 
 The numbers come from the snapshot the Discord bot answers from (discord-bot/data/snapshot.json, rebuilt every
 morning by the Season tracker job); app_data() adds what only the app needs. The play-by-play runs in the phone
@@ -58,6 +62,8 @@ GLYPHS = {
              "#########"],
     "sync": ["..####.#.", ".#....##.", "#....###.", "#........", "#.......#", "........#", ".###....#", ".##....#.",
              ".#.####.."],
+    "shop": [".#######.", "#.#.#.#.#", "#########", ".#.#.#.#.", ".#.....#.", ".#.##..#.", ".#.##..#.", ".#.##..#.",
+             "#########"],
 }
 
 
@@ -106,14 +112,18 @@ def art() -> dict:
             "size": [S.W, S.H], "flame": [S.FLAME_W, S.FLAME_H]}
 
 
-def app_data(state) -> dict:
+def app_data(state, pre: dict | None = None, recap_tables: dict | None = None) -> dict:
     """What the phone app needs on top of the bot's numbers (the snapshot's "app" section): where to read ESPN's
-    box scores, each team's two court players and its kit (the same as the website's), the Heat check, and the
+    box scores, each team's two court players and its kit (the same as the website's), the Heat check, the
     tip-off times for this week and the next (the live court looks for new points only while one of its teams'
-    games is on)."""
+    games is on), the coins each team has earned, every finished week's recaps and the season's trades.
+    pre: {(week, team): win chance before the week} (upsets earn coins); recap_tables: recap.load()'s tables
+    (default: this season's, from tracking/)."""
     from dataclasses import astuple
     from datetime import timedelta
 
+    from tradecalc import coins as C
+    from tradecalc import recap
     from tradecalc.heatcheck import team_forms
     from tradecalc.platforms import home_ref
     from tradecalc.playbyplay import sp_of
@@ -142,10 +152,13 @@ def app_data(state) -> dict:
              "face": f.face, "streak": f.streak, "results": "".join(f.results),
              "last_pts": None if f.last_pts is None else round(float(f.last_pts), 1), "hi_score": bool(f.hi_score),
              "brick": bool(f.brick)} for f in team_forms(state, live=False)]
+    earned = C.earned(C.results_of(state), pre)
+    tables = recap.load(str(lg.get("nba_season", ""))) if recap_tables is None else recap_tables
+    recaps, trades = recap.for_app(state, tables, earned)
     return {"espn": espn,
             "looks": {str(t): livecourt.team_looks(arcade.team_seed(ref.key, t)) for t in teams},
             "kits": {str(t): list(astuple(arcade.team_kit(t, teams))) for t in teams},
-            "heat": heat, "tips": tips}
+            "heat": heat, "tips": tips, "coins": earned, "recaps": recaps, "trades": trades}
 
 
 def short_name(name: str) -> str:
@@ -172,6 +185,7 @@ def _src(name: str) -> str:
 def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL) -> dict[str, int]:
     """Write the site into `out`: the page, its styles and scripts, the court, the font, the icons, the manifest,
     the offline worker and the day's snapshot. Returns each file's size."""
+    from tradecalc import shop
     from tradecalc.ui import arcade, livecourt
     from tradecalc.ui import sprites as S
 
@@ -179,10 +193,12 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL)
     name = snap.get("league") or "Fantasy league"
     css = (_src("app.css").replace("ZIGZAG0", arcade._zigzag(0)).replace("ZIGZAG1", arcade._zigzag(1)))
     files: dict[str, bytes] = {
-        "app.css": (arcade.css() + "\n\n/* ======== the phone app (mobile/app.css) ======== */\n" + css).encode(),
+        "app.css": (arcade.css() + "\n\n/* ======== the phone app (mobile/app.css) ======== */\n" + css + "\n" +
+                    shop.css() + "\n").encode(),
         "plays.js": _src("plays.js").encode(),
         "court.js": livecourt.js().encode(),
         "app.js": (_src("app.js").replace("__ART__", json.dumps(art(), separators=(",", ":")))
+                   .replace("__SHOP__", json.dumps(shop.catalog(), separators=(",", ":")))
                    .replace("__SITE__", json.dumps(site_url))).encode(),
         "tc-pixel.ttf": FONT.read_bytes(),
         "favicon.png": S.favicon(),

@@ -5,6 +5,7 @@ import json
 import shutil
 import struct
 import subprocess
+import sys
 from dataclasses import astuple
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -50,11 +51,23 @@ def test_build_writes_every_file_with_nothing_left_to_fill_in(site):
     for name in ("index.html", "app.css", "app.js", "court.js", "sw.js"):
         text = (out / name).read_text(encoding="utf-8")
         for mark in ("__V__", "__NAME__", "__SHORT__", "__NIGHT__", "__GLYPH_", "__ART__", "__SITE__", "__SPRITES__",
-                     "__VERSION__", "__SHELL__", "ZIGZAG0", "ZIGZAG1"):
+                     "__VERSION__", "__SHELL__", "__SHOP__", "ZIGZAG0", "ZIGZAG1"):
             assert mark not in text, (name, mark)
     page = (out / "index.html").read_text(encoding="utf-8")
     assert "<title>Test League</title>" in page and 'rel="manifest"' in page and "apple-touch-icon.png" in page
     assert "viewport-fit=cover" in page                     # the notch: the app pads itself with the safe areas
+
+
+def test_the_build_needs_only_the_standard_library(tmp_path, snap_file):
+    """GitHub Pages builds the app with a bare Python (pages.yml installs nothing)."""
+    code = ("import sys, runpy\n"
+            "for m in ('pandas', 'numpy', 'scipy', 'requests', 'httpx', 'streamlit', 'typer', 'yaml', 'openpyxl'):\n"
+            "    sys.modules[m] = None\n"
+            f"sys.argv = ['tradecalc.mobile', '--out', {str(tmp_path / 'site')!r}, '--snapshot', {str(snap_file)!r}]\n"
+            "runpy.run_module('tradecalc.mobile', run_name='__main__')\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=M.SRC.parent)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "site" / "app.js").exists()
 
 
 def test_every_asset_is_versioned_and_kept_for_offline(site):
@@ -111,6 +124,21 @@ def test_the_site_carries_the_court_and_the_arcade_look(site):
     assert M.SITE_URL in app and '"hairTop"' in app
 
 
+def test_the_site_has_the_shop_tab_and_the_recap_show(site):
+    from tradecalc import shop
+
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert page.count('role="tab"') == 5 and page.count('role="tabpanel"') == 5
+    tab = page.split('id="tab-shop"')[1].split("</button>")[0]
+    assert "m-glyph" in tab and "<span>Shop</span>" in tab and 'class="m-dot"' in tab
+    assert 'id="show"' in page and 'data-act="skip-show"' in page and 'data-act="close-show"' in page
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert "repeat(5, 1fr)" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
+    app = (out / "app.js").read_text(encoding="utf-8")
+    assert "const SHOP = " + json.dumps(shop.catalog(), separators=(",", ":")) + ";" in app
+
+
 @needs_node
 def test_scripts_parse(site):
     out, _ = site
@@ -131,6 +159,16 @@ def test_snapshot_carries_the_app_section(snap_file):
     assert sorted(h["team_id"] for h in app["heat"]) == sorted(teams)
     assert [h["rank"] for h in app["heat"]] == sorted(h["rank"] for h in app["heat"])
     assert all(set(h) >= {"state", "label", "face", "streak", "results", "hi_score", "brick"} for h in app["heat"])
+    # coins for week 1: team 1 won with the top score as a 30% underdog; 4 won (by points) at 40%; 2 and 3 played
+    assert {t: c["total"] for t, c in app["coins"].items()} == {"1": 150, "2": 20, "3": 20, "4": 125}
+    assert set(app["recaps"]) == {"1"} and set(app["recaps"]["1"]) == {"1", "2", "3", "4"}
+    mine = app["recaps"]["1"]["1"]
+    assert (mine["opp"], mine["result"], mine["pts"], mine["coins"]) == (2, "W", 1100.0, 150)
+    assert mine["top"] == [["P10", "AAA", 3, 120.5, "60 PTS 20 REB 10 AST"], ["P11", "AAA", 2, 80.0, "40 PTS 4 3PM"]]
+    assert mine["trades"] == ["2026-10-29-1-3"] == app["recaps"]["1"]["3"]["trades"]
+    assert app["recaps"]["1"]["4"]["result"] == "W" and app["recaps"]["1"]["2"]["top"] == []
+    assert app["trades"] == [{"id": "2026-10-29-1-3", "week": 1, "date": "2026-10-29", "teams": [1, 3],
+                              "got": {"1": [["P30", "CCC"]], "3": [["P12", "AAA"]]}}]
 
 
 def test_app_data_reads_tipoffs_for_this_week_and_the_next():
@@ -158,12 +196,13 @@ def test_app_data_reads_tipoffs_for_this_week_and_the_next():
                            game(9, date(2026, 10, 27), "BOS", "NY", tip(date(2026, 10, 27), 19)),   # week 1: over
                            game(10, date(2026, 11, 4), "BOS", "NY", None),                          # no time yet
                            game(12, nov3, "NY", "BOS", tip(nov3, 18))]
-    app = M.app_data(st)
+    app = M.app_data(st, recap_tables={})
     assert app["tips"] == {"9": [[tip(nov3, 18), 18, 2, 12], [tip(nov3, 19, 30), 2, 18, 7]],
                            "21": [[tip(nov15, 15), 18, 2, 8]]}
     key = home_ref(st.cfg).key
     assert app["looks"] == {str(t): livecourt.team_looks(arcade.team_seed(key, t)) for t in (1, 2)}   # the site's players
     assert app["espn"]["first_day"] == "2026-10-26" and len(app["heat"]) == 2
+    assert app["coins"] == {} and app["recaps"] == {} and app["trades"] == []        # no week is over yet
 
 
 # ------------------------------------------------------------------------------------------ plays.js == playbyplay.py
