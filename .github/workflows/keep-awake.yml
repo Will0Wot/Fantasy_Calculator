@@ -1,0 +1,50 @@
+# Streamlit Community Cloud puts a free app to sleep after about 12 hours without visitors, and the next
+# visitor then waits a couple of minutes for it to start. Every 4 hours this opens the live app in a headless
+# browser, so it never sits idle that long, and presses the wake-up button if it fell asleep anyway (a plain
+# web request doesn't count as a visit). It also waits for the league to load, so a red run means the live
+# app is down: the failed run keeps a screenshot of what the browser saw.
+#
+# GitHub pauses scheduled workflows in a repository with no activity for 60 days; the Season tracker's daily
+# commits keep this one running. See .github/scripts/keep_awake.py.
+name: Keep the app awake
+
+on:
+  schedule:
+    - cron: "41 */4 * * *"     # every 4 hours, at :41 (scheduled runs on the hour are often delayed)
+  workflow_dispatch:           # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install a headless browser
+        run: |
+          pip install playwright==1.66.0
+          python -m playwright install --with-deps chromium
+
+      - name: Open the app (wake it if it's asleep) and wait for the league to load
+        run: python .github/scripts/keep_awake.py
+        env:
+          APP_URL: https://fun-fantasy-trades.streamlit.app/
+
+      - name: Keep a screenshot of what the browser saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keep-awake-screenshot
+          path: keep-awake.png
+          if-no-files-found: ignore

@@ -110,9 +110,12 @@ games played and volatility. Research, sources and derivations: `docs/injury_res
 
 ## Deploying for the league (Streamlit Community Cloud)
 
+The live app: **<https://fun-fantasy-trades.streamlit.app>** (deployed from `main`; every push updates it).
+
 1. Push this folder to a GitHub repository (private is fine).
 2. On share.streamlit.io: **Create app** → pick the repository, branch `main`, main file `tradecalc/app.py`,
-   and Python 3.12 under *Advanced settings*. Deploy.
+   and Python 3.12 under *Advanced settings*. Deploy. The address can be changed under the app's
+   *Settings → General → App URL* (the old one stops working).
 3. Share the app link. Each person picks their team in the sidebar; the link remembers it (`?team=<id>`).
 
 Notes
@@ -121,6 +124,10 @@ Notes
   first start, because stats.nba.com often blocks cloud servers. Everything else (ESPN rosters, injuries, depth
   charts, this season's games) is downloaded live. This season's box scores fall back to ESPN automatically when
   stats.nba.com is unreachable. After a season ends: `tradecalc seed-export`, then commit the new seed files.
+- **Staying awake.** A free app sleeps after about 12 hours without visitors. `.github/workflows/keep-awake.yml`
+  opens it in a headless browser every 4 hours (a plain web request doesn't count as a visit), presses the
+  wake-up button if it fell asleep anyway, and waits for the league to load: a red run means the live app is
+  down. If the address changes, update `APP_URL` in that workflow.
 - "Today" is the league's clock (US Eastern, `league.timezone`), not the server's, which is UTC on Streamlit Cloud.
 - League data is rebuilt at least hourly (cache expiry), or right away with **Refresh data**.
 - On the hosted copy, injury corrections are read-only. To change them, edit

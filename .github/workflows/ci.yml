@@ -27,7 +27,7 @@ jobs:
         run: pip install -r requirements.txt pytest
       - name: Tests
         run: python -m pytest -q
-      - name: The app runs on the demo league (pull requests and main; needs ESPN/NBA data, ~5 min)
+      - name: The app runs on the default ESPN league (pull requests and main; needs ESPN/NBA data, ~5 min)
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: python -m pytest -q tradecalc/tests/test_app_smoke.py
         env:
