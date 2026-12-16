@@ -65,7 +65,7 @@ never changed afterwards.
     if t["matchups"].empty:
         st.info("No predictions recorded yet. Run `tradecalc track` (it runs automatically once a day).")
         return
-    team_tab, league_tab = st.tabs(["🎯 Team scorecard", "🏆 Whole league"])
+    team_tab, league_tab = st.tabs(["Team scorecard", "Whole league"])
     with team_tab:
         team_scorecard(st, t, me, league_key)
     with league_tab:
@@ -86,7 +86,7 @@ def _league_view(st, t: dict, state, season: str) -> None:
         fav = graded[graded.win_prob != 0.5]
         c4.metric("Favourite won", f"{((fav.win_prob > 0.5) == (fav.won > 0.5)).mean():.0%}",
                   help="Share of team-weeks where the team the model favoured won.")
-    st.download_button("⬇️ Download Excel workbook (summary + all predictions and results)", tracking.excel(t),
+    st.download_button("Download Excel workbook (summary + all predictions and results)", tracking.excel(t),
                        file_name=f"model_vs_actual_{season}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 

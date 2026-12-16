@@ -67,48 +67,86 @@ def test_accents_sit_above_the_letter():
 
 
 # ------------------------------------------------------------------------------------------ sprites
-@pytest.mark.parametrize("mood", ["ready", "happy", "sad", "wow"])
-def test_every_mascot_is_a_clean_grid(mood):
-    seeds = {}
-    i = 0
-    while len(seeds) < 4:
-        seeds.setdefault(S.variant(f"t{i}"), f"t{i}")
-        i += 1
-    for seed in seeds.values():
-        g = S.mascot_grid(seed, mood)
-        assert len(g) == 18 and {len(r) for r in g} == {16}
-        assert set("".join(g)) <= set(S.COLORS) | {"."}
-    assert S.mascot_grid("x", mood) == S.mascot_grid("x", mood)
+@pytest.mark.parametrize("face", sorted(S.FACES))
+@pytest.mark.parametrize("hair", sorted(S.HAIR))
+def test_every_baller_is_a_clean_grid(hair, face):
+    for shades in (False, True):
+        for number in ("7", "23"):
+            g = S.grid(S.Look(hair, 3, 0, shades, number), face)
+            assert len(g) == S.H and {len(r) for r in g} == {S.W}
+            assert set("".join(g)) <= set(S.BALLER_COLORS) | {"."}
+    for layer in (S.HAIR[hair], S.FACES[face], S.SHADES):          # layers paint whole rows inside the grid
+        assert all(0 <= r < S.H and len(row) == S.W for r, row in layer.items())
 
 
-def test_variant_is_stable_and_varied():
-    assert S.variant("espn:1:1") == S.variant("espn:1:1")
-    assert len({S.variant(f"espn:1:{t}") for t in range(1, 13)}) > 1
+def test_look_is_stable_and_varied():
+    assert S.look("espn:1:1") == S.look("espn:1:1")
+    looks = [S.look(f"espn:1:{t}") for t in range(1, 13)]
+    assert len({lk.hair for lk in looks}) > 1 and len({lk.number for lk in looks}) > 1
+    assert all(lk.hair in S.HAIR and 0 <= int(lk.number) <= 99 for lk in looks)
 
 
-def test_team_seed_ignores_how_the_id_was_stored():
-    import numpy as np
+def test_every_team_gets_its_own_kit():
+    ids = list(range(1, 13))
+    assert len({A.team_kit(t, ids) for t in ids}) == 12
+    assert A.team_kit(5, ids) == A.team_kit(5, list(reversed(ids)))      # order of the list doesn't matter
 
-    assert A.team_seed("espn:1", 5) == A.team_seed("espn:1", 5.0) == A.team_seed("espn:1", np.int64(5)) == "espn:1:5"
-    assert A.team_seed("espn:1", "5") == "espn:1:5"
-    assert A.team_seed("yahoo:9", "nba.l.9.t.4") == "yahoo:9:nba.l.9.t.4"
-    assert A.team_seed("espn:1", float("nan")) == "espn:1:nan"          # no crash on a missing id
+
+def test_baller_is_layers_and_colour_variables():
+    lk = S.Look("afro", 1, 2, True, "91")
+    h = S.baller(lk, "grin", S.KITS[0])
+    assert 'class="tc-px tc-bl tc-h-afro tc-m-grin"' in h and "tc-l3" in h          # shades layer
+    assert "tc-n1 tc-d9" in h and "tc-n2 tc-d1" in h and f"--j:{S.KITS[0].j}" in h
+    assert "tc-n0 tc-d7" in S.baller(S.Look(number="7"))                           # one digit, centred
+    assert "tc-m-ready" in S.baller(lk, "not-a-face") and "--j:var(--tc-side)" in S.baller(lk)
+    css = S.baller_css()
+    assert ".tc-h-afro > .tc-l1" in css and ".tc-m-cry > .tc-l2" in css and ".tc-bl > .tc-d0" in css
+
+
+def test_effects_are_flip_books():
+    frames = [S.flames(f) for f in range(3)]
+    assert all(len(f) == S.FLAME_H and {len(r) for r in f} == {S.FLAME_W} for f in frames)
+    assert frames[0] != frames[1] != frames[2] and S.rain(0) != S.rain(1)
+    fx = S.fx_css()
+    for name in ("tc-fire", "tc-embers", "tc-rain"):
+        assert f"@keyframes {name} " in fx and f".{name} > i" in fx and "steps(1) infinite" in fx
 
 
 def test_outline_and_art():
     g = S.outlined(["Y"])
     assert g == [".K.", "KYK", ".K."]
-    html = S.art(S.outlined(S.COIN), 2, "tc-coin")
+    html = S.art(S.outlined(S.CROWN), 2, "tc-x")
     shadows = re.search(r'box-shadow:([^"]+)"', html).group(1).split(",")
-    assert len(shadows) == sum(c != "." for r in S.outlined(S.COIN) for c in r)
+    assert len(shadows) == sum(c != "." for r in S.outlined(S.CROWN) for c in r)
     assert "<svg" not in html                     # Streamlit's sanitizer removes SVG
+    assert "font-size" not in S.art(["Y"], None)  # sized by its parent
+
+
+def test_favicon_matches_the_source():
+    """tradecalc/static/favicon.png is exactly what sprites.favicon() writes (python -m tradecalc.ui.sprites)."""
+    assert S.FAVICON.read_bytes() == S.favicon()
+    Image = pytest.importorskip("PIL.Image")
+    import io
+
+    im = Image.open(io.BytesIO(S.favicon()))
+    assert im.size == (36, 36) and im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0
 
 
 # ------------------------------------------------------------------------------------------ pieces
 def test_stylesheet_survives_the_sanitizer():
     css = A.css()
     assert "<" not in css                         # a "<" makes Streamlit drop the whole style block
-    assert "prefers-reduced-motion" in css and "tc-coin > i" in css
+    assert "prefers-reduced-motion" in css and ".tc-bl > .tc-l0" in css and "@keyframes tc-fire" in css
+    for placeholder in ("TAB", "BTN", "PRIMARY", "ZIGZAG", "LIGHTVARS", "DARKVARS"):
+        assert placeholder not in css
+
+
+def test_tabs_crackle_on_hover():
+    css = A.css()
+    assert '[data-testid="stTab"]:hover p' in css and "@keyframes tc-zap" in css and "@keyframes tc-arc" in css
+    z0, z1 = A._zigzag(0), A._zigzag(1)
+    assert z0 != z1 and z0.count("%") == z1.count("%") == 36          # same 18 points, so the flip is clean
+    assert "trade" not in css.lower()
 
 
 def _f(name="A", pts=1229.4, **kw):
@@ -120,6 +158,7 @@ def test_versus_escapes_names_and_counts_whole_points():
     assert "<script>" not in h and "&lt;script&gt;" in h and "B &amp; co" in h
     assert "--to:1229" in h and "--to:1255" in h and "--p:45.0" in h
     assert "Underdog" in h and "1,229" in h      # the number is also there for screen readers
+    assert h.count("tc-bl") == 2 and "--j:var(--tc-side)" in h      # both players wear their side's colour
 
 
 @pytest.mark.parametrize("p,shown", [(1.7, "--p:100.0"), (-0.2, "--p:0.0"), (None, None), (math.nan, None)])
@@ -136,15 +175,6 @@ def test_missing_points_show_a_dash():
     assert h.count('<span class="tc-score">–</span>') == 2
 
 
-@pytest.mark.parametrize("verdict,tone,coins", [("ACCEPT", "tc-good", True), ("DECLINE", "tc-bad", False),
-                                                ("FAIR-ISH", "tc-meh", False)])
-def test_trade_battle_stamps_the_verdict(verdict, tone, coins):
-    h = A.trade_battle(_f(mood="happy"), _f("B", mood="sad"), 0.77, -0.88, verdict, pts_you=35.4, pts_them=-31.0)
-    assert f'tc-stamp {tone}' in h and verdict in h
-    assert ("tc-coin" in h) == coins
-    assert "+0.77" in h and "-0.88" in h and "+35.4 pts/week" in h
-
-
 def test_odds_banner():
     assert A.odds_banner(0.62) == ("Favored · 62% to win", "good")
     assert A.odds_banner(0.38)[1] == "bad"
@@ -152,9 +182,30 @@ def test_odds_banner():
 
 
 def test_banner_escapes_and_draws():
-    h = A.banner("Projected champion", "<b>Team</b>", "38% of seasons", burst="confetti")
+    h = A.banner("Projected champion", "<b>Team</b>", "38% of seasons", burst=True)
     assert "&lt;b&gt;Team" in h and "tc-confetti" in h
-    assert "tc-px" in A.banner("Last", "Team", mascot=("seed", "sad"))
+    h = A.banner("Last", "Team", player=(S.look("seed"), S.KITS[3], "cry"))
+    assert "tc-bl" in h and "tc-m-cry" in h and f"--j:{S.KITS[3].j}" in h
+
+
+def test_scoreboard_and_wordmark_escape():
+    h = A.scoreboard([("Week", "9 · DEC 14–20"), ("<i>", "<b>x</b>")], note="a < b")
+    assert "&lt;b&gt;x" in h and "<b>" not in h and "a &lt; b" in h and 'role="group"' in h
+    assert "&lt;script&gt;" in A.wordmark("<script>")
+
+
+def test_today_cells(week_dates):
+    from datetime import timedelta
+
+    from tradecalc.tests.conftest import make_player, make_state
+
+    st = make_state([make_player(1, 1, "AAA", ["PG"], 20)], {week_dates[0]: {"AAA"}}, n_weeks=2)
+    assert A.today_cells(st) == [("Today", "MON OCT 26"), ("Week", "1 · OCT 26–NOV 1"), ("Day", "1 OF 7"),
+                                 ("Left", "7 DAYS")]
+    st.real_today = week_dates[0] - timedelta(days=3)
+    assert A.today_cells(st)[1] == ("Opening night", "MON OCT 26")
+    st.real_today = week_dates[0] + timedelta(days=20)
+    assert A.today_cells(st)[1] == ("Season", "Final")
 
 
 # ------------------------------------------------------------------------------------------ scorecard

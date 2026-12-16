@@ -28,8 +28,15 @@ def _pct(x, d=0):
 def matchup(cfg) -> str:
     k = cfg["model"]["k"]
     return f"""
-**What you're looking at:** this week's projected score for you and your opponent, your chance to win it,
-and the same for every remaining week.
+**What you're looking at:** this week's matchup played as a game of basketball, then this week's projected score
+for you and your opponent, your chance to win it, and the same for every remaining week.
+
+**The court.** Every game one of your active players plays this week is a possession worth his fantasy points (bench
+points don't count), so the scoreboard is the real score on {_site(cfg)}. A big night is a dunk, a night of threes a
+three, a rebounder's night a putback, a few points a free throw, nothing a brick, a night in the red a turnover. The
+days already played replay first (**Skip to now** jumps to the end). While NBA games are on, the court checks for
+new points every 40 seconds and plays what just happened: a three, free throws, a block, a steal, a rebound. Three
+scores in a row without an answer and that team's player catches fire.
 
 **How it's calculated (the quick "season model")**
 1. **How good is each player?** Before the season it uses expectations: draft position, ESPN's projection, and
@@ -131,7 +138,7 @@ knows things per-minute rates can't: who's on the floor together, who guards who
 
 **Every game, every day.** Each morning every NBA game left this season is simulated, and each player's
 projection for each game becomes the average of his season-long number and that game's simulation. The Matchup,
-Trade, Streaming and Players tabs all use these game-by-game projections. A rookie the simulator hasn't seen
+Heat check, Streaming and Players tabs all use these game-by-game projections. A rookie the simulator hasn't seen
 play yet keeps his season-long number until he has about two games of play-by-play.
 
 **NBA game simulator** (below the matchup): pick any NBA game to see its win probability, score range and the
@@ -157,77 +164,6 @@ actually happened. The schedule grid shows ● for games still to play and ○ f
 """
 
 
-def trade_builder(cfg) -> str:
-    t = cfg["trade"]
-    return f"""
-**How a trade is judged:** one question, *how many more weekly matchups will I win the rest of the season?*
-Pick any two teams: **Team** is the side the verdict is written for (it starts as your team), and **Trade
-partner** is the other side.
-
-1. **Swap the players** you picked.
-2. **Fix both rosters.** Each team keeps a full active roster:
-   - The team with too many players drops its least valuable ones.
-   - The team with an open spot signs the best available free agent.
-   - Injured players can move into an open IR slot instead of taking a roster spot.
-3. **Replay the rest of the season** for both teams, before and after the trade: every remaining week, against
-   the opponent actually on the schedule, with daily lineups. If you play your trade partner later, that week uses
-   their new roster too.
-4. **Compare expected wins.** The verdict uses the change in *your* expected wins:
-   - **Accept:** you gain at least {t['verdict_accept']:.2f} wins.
-   - **Decline:** you lose at least {abs(t['verdict_decline']):.2f} wins.
-   - **Close call:** anything in between.
-
-**Why the numbers can surprise you**
-- **Games beat averages.** A 40-point player who plays 55 more games can be worth more than a 45-point player
-  who is often hurt.
-- **Lineup crunch.** If your lineup is already full most nights, an extra good player mostly sits on your bench,
-  so the trade gains less than the raw numbers suggest.
-- **Roster spots matter.** A 2-for-1 frees a spot for a free agent. A 1-for-2 forces you to drop someone.
-
-**How injuries affect a trade**
-- **An injured player you receive** counts as 0 until his expected return. After that he's eased back in rather
-  than switched on at full strength, because return dates often slip.
-- **There's a chance he doesn't come back this season.** For example, about 25% after an Achilles tear and about
-  15% after an ACL tear, based on NBA studies.
-- **Year one after a major injury,** he's expected to play fewer games and produce a bit less (see the Injuries tab
-  for the research behind each injury type).
-- **Day-to-day tags** barely matter over a season. They're shown, but ranked low.
-
-**Reading the result**
-- **Reasons** are ordered by how many fantasy points each is worth over the season: ▲ helps you, ▼ hurts you.
-- **Weekly win chances** show each week before → after, e.g. 46% → 39% (−7%).
-- **The partner's change** tells you whether they'd likely say yes. If they gain a lot, the deal probably leans
-  their way.
-"""
-
-
-def trade_finder(cfg) -> str:
-    t = cfg["trade"]
-    return f"""
-**Pick any team** in "Find trades for" (it starts on your team), then one partner or all of them. Every
-partner appears in the results summary, including teams where no good trade exists.
-
-**How trades are found**
-1. **Try every small trade** with each team: 1-for-1, 2-for-1, 1-for-2 and 2-for-2. That's roughly 9,500
-   combinations per team.
-2. **Quick screen.** It drops trades that clearly lose you value, or that clearly cost the other team too much,
-   using each player's rest-of-season value (points per game × expected games).
-3. **Full evaluation** of the best {t['max_full_evals_per_opponent']} survivors per team, exactly as in the Trade
-   builder (rosters fixed, rest of season replayed for both teams).
-4. **Keep** trades that the Trade builder would call **Accept** (you gain at least
-   {t.get('finder_min_gain', t['verdict_accept']):.2f} expected wins) and where the other team loses no more than
-   {t['acceptance_threshold']:.2f} wins. That's a stand-in for "they might say yes."
-5. **Rank** by how much you gain.
-
-**Injuries** are handled exactly as in the Trade builder. Injured players are valued only for the games they're
-expected to play, so the finder may suggest buying a hurt star cheaply, or selling someone whose injury risk it
-rates higher than his owner might.
-
-**Keep in mind:** "might accept" is the model's judgment, not the other manager's. A real person may value
-names, upside or team needs differently. Use the list as a starting point for offers.
-"""
-
-
 def players(cfg) -> str:
     return f"""
 **Columns**
@@ -241,8 +177,7 @@ def players(cfg) -> str:
 - **GP:** games played this season.
 - **Avail.:** chance he plays his team's next game (injuries, injury report, normal games-missed rate).
 - **Games left:** his NBA team's remaining regular-season games.
-- **ROS value:** rest-of-season value, FPPG × expected games he'll actually play. Used to rank players and to
-  screen trades quickly.
+- **ROS value:** rest-of-season value, FPPG × expected games he'll actually play. Used to rank players.
 - **Notes:** injury status, injury history (e.g. "year 1 back from ACL tear"), and role changes (a big jump or
   drop in recent minutes).
 
@@ -295,7 +230,7 @@ It answers two questions for your league ({cfg['league']['num_teams']} teams, he
 {cfg['league']['regular_season_weeks']} weeks, no playoffs):
 
 1. **Will I win this week?** (Matchup and Simulate tabs)
-2. **Does this trade help me win more weeks?** (Trade builder and Trade finder)
+2. **Who's hot, and where will everyone finish?** (Heat check and League forecast)
 
 It doesn't just compare averages. It accounts for **how many games** each player plays, **whether he'll be
 healthy**, **whether he'd even make your starting lineup** that night, and **who you play each week**.
@@ -303,16 +238,12 @@ healthy**, **whether he'd even make your starting lineup** that night, and **who
 ### Two engines
 | | Season model | Game-by-game simulator |
 |---|---|---|
-| Used in | Matchup, Trade builder, Trade finder, Streaming, Players | Simulate, and every morning it plays out every NBA game left this season for the season model |
-| Speed | Instant, so it can test thousands of trades | About a second for 10,000 simulated weeks |
+| Used in | Matchup, Heat check, League forecast, Streaming, Players | Simulate, and every morning it plays out every NBA game left this season for the season model |
+| Speed | Instant, so it can test thousands of lineups and pickups | About a second for 10,000 simulated weeks |
 | Detail | Points per game (each game blended with that game's simulation), availability, daily lineups, schedule | Possession by possession: lineups, shots by zone, defenders, passes, rebounds, minutes, pace, blowouts, rest |
 
 Both share the same injury model and the same league settings.
 """
-
-
-def help_trades(cfg) -> str:
-    return trade_builder(cfg) + "\n" + trade_finder(cfg)
 
 
 def help_accuracy(cfg, validation: dict | None) -> str:
@@ -321,7 +252,7 @@ def help_accuracy(cfg, validation: dict | None) -> str:
 ### Why you can trust it
 
 *For the full data-science audit (three past seasons, before/after numbers, attempts to break the model) see the
-**🔬 Model audit** tab; every formula is in **📐 Methodology**.*
+**Model audit** tab (under **How it works**); every formula is in **Methodology**.*
 
 The best test of a forecast is to give it only what was known at the time, and check it against what actually
 happened. That's how this model was tested: on the entire **2025-26 season**, with every prediction made using
@@ -370,7 +301,7 @@ as "clearly behind / ahead, but very winnable / losable."
 **4. The league forecast was tested on whole seasons.** Mock 12-team leagues from the real 2025-26 season were
 forecast at preseason and after weeks 6, 12 and 18, and compared with how they actually finished. This
 uncovered (and fixed) overconfidence: season-long luck (multi-week injuries, players having a good or bad year)
-was missing. Now about 72–82% of teams finish inside the "80%" range. See the **🧪 Forecast tests** tab.
+was missing. Now about 72–82% of teams finish inside the "80%" range. See **How it works → Forecast tests**.
 
 **5. The season model was tuned the same way.** How fast real results override preseason expectations ({k} games)
 was chosen by testing several settings on last season, and picking the one that best predicted each player's

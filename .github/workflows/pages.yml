@@ -1,0 +1,58 @@
+# The phone app (mobile/): build it with the day's snapshot and publish it on GitHub Pages, at
+# https://will0wot.github.io/Fantasy_Calculator/. Runs when the app's files change on main, and after every
+# Season tracker run: the tracker commits the new snapshot with the workflow's own token, and those commits
+# don't start other workflows, so this waits for the tracker to finish instead. The build needs only Python's
+# standard library. See tradecalc/mobile.py.
+name: Phone app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "tradecalc/mobile.py"
+      - "tradecalc/ui/**"
+      - "tradecalc/static/**"
+      - "discord-bot/data/snapshot.json"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Season tracker"]
+    types: [completed]
+  workflow_dispatch:           # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main            # after the tracker: main with its new snapshot, not the commit it started from
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the phone app
+        run: python -m tradecalc.mobile --out _site
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

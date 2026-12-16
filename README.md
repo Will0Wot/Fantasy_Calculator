@@ -1,13 +1,14 @@
 # tradecalc
 
 Fantasy basketball calculator for **head-to-head points leagues on ESPN**:
-matchup odds, the league forecast, trade builder and finder, a streaming planner, player values and injuries.
+matchup odds, every team's streak, the league forecast, a streaming planner, player values and injuries.
+(Trades are rated from the command line: `tradecalc evaluate` and `tradecalc find`.)
 Each league's own rules (scoring, lineup slots, weeks, ties, pickup limits) are read from ESPN. The default
 league is ESPN league 1331882803; `tradecalc/config/league.yaml` holds the model settings and that league's ID.
 
 ## Use it for your league
 
-Open the app, then **🏀 Open a league** in the sidebar and enter your ESPN league ID, or paste your league page's
+Open the app, then **Open a league** in the sidebar and enter your ESPN league ID, or paste your league page's
 link. A private league also needs your `espn_s2` and `SWID` cookies (the app shows how to find them).
 
 Pick your team and bookmark the page: the link (`?platform=espn&league=…&team=…`) opens straight to it. Category
@@ -53,16 +54,50 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/streamlit run tradecalc/app.py
 ```
 
-Tabs: Matchup (this week + rest of season), League forecast, Simulate (projection-engine Monte Carlo
-for any two teams), Trade builder, Trade finder, Streaming (weekly drop / pickup plan for any team), Players, Injuries (with editable overrides and injury
-history), Forecast tests, Model audit (multi-season accuracy tests, before/after, break tests;
-report in `docs/model_audit.md`), Methodology (every formula: `docs/methodology.md`), Help.
+Tabs: Matchup (this week played as a live pixel basketball game, its projected final, and the rest of the
+season), Heat check (every team as a pixel player: on fire after a winning
+streak, under a rain cloud after a losing one, plus this week's odds), League forecast, Simulate
+(projection-engine Monte Carlo for any two teams), Streaming (weekly drop / pickup plan for any team), Players,
+Injuries (with editable overrides and injury history), Season tracker, and How it works: Help & accuracy,
+Forecast tests, Model audit (multi-season accuracy tests, before/after, break tests; report in
+`docs/model_audit.md`) and Methodology (every formula: `docs/methodology.md`).
 
-**Look and feel.** The app has a retro arcade theme: its own pixel font (TC Pixel, drawn in
-`tradecalc/ui/pixelfont.py`), chunky panels and buttons that press in, and a light and a dark palette that
-follow the device setting. Each team has a pixel basketball mascot. Matchups, simulations and scorecard weeks
-play as an animated head-to-head, and trade verdicts get stamped, with coins for an ACCEPT. Turning on
-"reduce motion" on your device shows everything still. Details and rules for changing it: `docs/design.md`.
+**Look and feel.** The app looks like a 90s basketball arcade game: its own pixel font (TC Pixel, drawn in
+`tradecalc/ui/pixelfont.py`), teal and purple trim, an arena scoreboard, chunky panels and buttons that press
+in, tabs that crackle with electricity when you point at them, and a light and a dark palette that follow the
+device setting. Every team is a pixel basketball player in its own colours. The Matchup tab plays the week as a
+game of basketball: every player's game is a basket worth his fantasy points (a big night is a dunk, a night of
+threes a three), the days already played replay first, and while NBA games are on, new points arrive as live plays
+every 40 seconds. Simulations and scorecard weeks play as an animated head-to-head. Turning on "reduce motion" on
+your device shows everything still.
+Details and rules for changing it: `docs/design.md`.
+
+## Phone app
+
+**https://will0wot.github.io/Fantasy_Calculator/** is the league's app for phones: this week's game played out
+on the pixel court (live while NBA games are on), every matchup's score and win chance, the standings and the
+season forecast, and the Heat check. Pick your team once; the app remembers it.
+
+**Put it on your home screen** and it opens full screen with its own icon, like any app:
+
+- **iPhone:** open the link in Safari, tap the Share button (the square with the arrow), then
+  **Add to Home Screen**.
+- **Android:** open the link in Chrome, tap ⋮, then **Install app** (or **Add to Home screen**).
+
+How it works: a static site in `mobile/` built by `python -m tradecalc.mobile` (standard library only) with the
+morning snapshot (`discord-bot/data/snapshot.json`, which also carries the app's extras: team looks, the Heat
+check and tip-off times). Projections, odds and the forecast come from that morning's numbers; scores and the
+court come straight from ESPN in the phone's browser, so the league must be public on ESPN.
+`.github/workflows/pages.yml` publishes it on GitHub Pages whenever its files change and after each morning's
+Season tracker run. It keeps working offline with the last numbers it saw. To try it locally:
+
+```bash
+.venv/bin/python -m tradecalc.mobile
+```
+
+```bash
+.venv/bin/python -m http.server 8642 --directory mobile/dist
+```
 
 ## Projection engine
 Game-by-game simulation with per-stat models, minutes from rotations/depth charts, teammate usage,
@@ -149,11 +184,11 @@ the commands. One-time setup: [`discord-bot/README.md`](discord-bot/README.md).
 `.github/workflows/track.yml` runs `tradecalc track` every morning on GitHub Actions (9:17 AM ET,
 before any tip-off) and commits `tracking/<season>/matchups.csv`, `players.csv` and `standings.csv`.
 Predictions made before a week starts are frozen; results are filled in when the week ends. The app's
-**📈 Season tracker** tab has two views:
-- **🎯 Team scorecard:** any team's weeks, projected against actual. Click a week to see it player by player: each
+**Season tracker** tab has two views:
+- **Team scorecard:** any team's weeks, projected against actual. Click a week to see it player by player: each
   player's gap, split into games (missed or extra) and points per game, plus the outliers. It also shows the
   season as a player-by-week heatmap and how the team compares with the league.
-- **🏆 Whole league:** the standings next to the record each team was supposed to have (a win for every week it was
+- **Whole league:** the standings next to the record each team was supposed to have (a win for every week it was
   favored), every week that went against the odds, and the running scorecard. It downloads everything as one Excel
   workbook.
 Run it by hand from the repo's Actions tab ("Run workflow") or locally with `tradecalc track`.

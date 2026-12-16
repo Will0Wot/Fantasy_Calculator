@@ -8,6 +8,10 @@ visitor's cookies). The Sleeper, Yahoo and demo loaders stay in `tradecalc/platf
 doesn't offer them until each has been tried on a live league (phases 4 and 5 below). Old links to them open the
 default league.
 
+**Decision, 16 Dec 2026: the trade builder and trade finder are no longer in the app.** They cluttered it. The trade
+engine and its tests stay, and trades are still rated from the command line (`tradecalc evaluate`, `tradecalc find`).
+The app gained a Heat check tab (every team's streak) in their place.
+
 ## 1. Goal
 
 Anyone can open the app, enter their fantasy basketball league from ESPN, Yahoo or Sleeper, pick their team, and

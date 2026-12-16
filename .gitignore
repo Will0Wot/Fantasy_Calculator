@@ -16,3 +16,7 @@ discord-bot/.env
 discord-bot/.dev.vars
 discord-bot/node_modules/
 discord-bot/.wrangler/
+
+# The phone app (mobile/): built by python -m tradecalc.mobile, published by .github/workflows/pages.yml
+mobile/dist/
+_site/

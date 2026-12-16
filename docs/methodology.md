@@ -15,7 +15,7 @@ Two models share data, the injury model and the league settings:
 |---|---|---|
 | Unit | player: fantasy points per game $\mu_i$ (per game where simulated, §2A.5), spread $\sigma_i$, availability $a_i(d)$ | player: possession-level profiles (§2A), minutes, availability; simulated box scores |
 | Week | analytic: Gaussian team total | Monte Carlo over every NBA game |
-| Used by | Matchup tab, Trade builder, Trade finder, Streaming, Players, quick league forecast | Simulate tab, detailed league forecast; every remaining game's simulation feeds the season model (§2A.5), and so do its minutes |
+| Used by | Matchup and Heat check tabs, Streaming, Players, quick league forecast; trades (command line) | Simulate tab, detailed league forecast; every remaining game's simulation feeds the season model (§2A.5), and so do its minutes |
 | Speed | ~10 ms per trade (enumerates ~10⁵ trades) | ~1 s per 10,000 weeks |
 
 Fantasy points are linear in the box score: $\mathrm{FP} = w^\top x$ with league weights
