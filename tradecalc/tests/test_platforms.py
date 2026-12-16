@@ -117,3 +117,34 @@ def test_projections_rescale_to_another_leagues_scoring(tmp_path, monkeypatch):
     other = forecast.rescale(forecast.load("2026-27"), "2026-27", {"PTS": 1, "REB": 1.2, "AST": 1.5, "DD": 5})
     mix = (21 + 1.2 * 10 + 1.5 * 5.5 + 5 * 0.4) / (21 + 10 + 2 * 5.5)
     assert other["fp"].tolist() == pytest.approx([40 * mix, 44 * mix], rel=1e-3)
+
+
+# --------------------------------------------------------------------------- the app is ESPN-only
+@pytest.mark.parametrize("text,lid", [("1331882803", "1331882803"), (" 1331882803 ", "1331882803"),
+                                      ("https://fantasy.espn.com/basketball/league?leagueId=1331882803", "1331882803"),
+                                      ("fantasy.espn.com/basketball/team?leagueId=42&teamId=1", "42")])
+def test_parse_espn_league_accepts_espn(text, lid):
+    from tradecalc.platforms import parse_espn_league
+
+    r = parse_espn_league(text)
+    assert (r.platform, r.league_id) == ("espn", lid)
+
+
+@pytest.mark.parametrize("text", ["https://sleeper.com/leagues/1180313591236747264/team",
+                                  "https://basketball.fantasysports.yahoo.com/nba/12345",
+                                  "466.l.12345", "https://example.com/league/5"])
+def test_parse_espn_league_refuses_other_sites(text):
+    from tradecalc.platforms import ESPN_ONLY, parse_espn_league
+
+    with pytest.raises(ValueError) as e:
+        parse_espn_league(text)
+    assert str(e.value) == ESPN_ONLY
+
+
+@pytest.mark.parametrize("text,msg", [("", "Enter a league ID"), ("abc", "An ESPN league ID is a number"),
+                                      ("https://fantasy.espn.com/basketball/league", "has no leagueId")])
+def test_parse_espn_league_explains_bad_espn_input(text, msg):
+    from tradecalc.platforms import parse_espn_league
+
+    with pytest.raises(ValueError, match=msg):
+        parse_espn_league(text)

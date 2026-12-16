@@ -19,10 +19,9 @@ import streamlit as st  # noqa: E402
 
 st.set_page_config(page_title="Trade Calculator", page_icon="🏀", layout="wide")
 
-# Streamlit secrets -> environment: ESPN cookies for the default league if it's private (ESPN_S2, SWID), and
-# the Yahoo developer app that lets visitors sign in with Yahoo (YAHOO_CLIENT_ID, _SECRET, _REDIRECT_URI).
+# Streamlit secrets -> environment: ESPN cookies for the default league, needed only if it's private.
 try:
-    for _k in ("ESPN_S2", "SWID", "YAHOO_CLIENT_ID", "YAHOO_CLIENT_SECRET", "YAHOO_REDIRECT_URI"):
+    for _k in ("ESPN_S2", "SWID"):
         if _k in st.secrets and not os.environ.get(_k):
             os.environ[_k] = str(st.secrets[_k])
 except Exception:  # no secrets file locally
@@ -66,24 +65,26 @@ def _et(ts: float, fmt: str) -> str:
     return _dt.fromtimestamp(ts, league_tz()).strftime(fmt) + " ET"
 
 
-# --- league (any platform) and state (shared by every visitor of that league) -----------------
+# --- league (ESPN) and state (shared by every visitor of that league) ---------------------------
 
 from tradecalc.config import load_config  # noqa: E402
-from tradecalc.platforms import (DEMO, PLATFORMS, Credentials, LeagueNotFound, LeagueRef,  # noqa: E402
-                                 UnsupportedLeague, home_ref, parse_league_input)
+from tradecalc.platforms import (Credentials, LeagueNotFound, LeagueRef, UnsupportedLeague,  # noqa: E402
+                                 home_ref, parse_espn_league)
 
 HOME = home_ref(load_config())
 
 
 def _ref_from_url() -> LeagueRef:
-    """The league in the link (?platform=espn&league=123), else the home league. Old links with only
-    ?team= keep opening the home league."""
+    """The ESPN league in the link (?platform=espn&league=123), else the home league. Old links with only
+    ?team= keep opening the home league. The app opens ESPN leagues only: a link to another site's league
+    (or to the old demo league) opens the home league instead."""
     plat, lid = st.query_params.get("platform"), st.query_params.get("league")
-    if plat == "demo":
-        return DEMO
+    if plat and plat != "espn":
+        st.warning("This app opens ESPN leagues only, so the default league is shown.")
+        return HOME
     if plat and lid:
         try:
-            r = parse_league_input(lid, plat)
+            r = parse_espn_league(lid)
             season = st.query_params.get("season")
             return LeagueRef(r.platform, r.league_id, int(season) if season and season.isdigit() else None)
         except ValueError:
@@ -91,70 +92,28 @@ def _ref_from_url() -> LeagueRef:
     return HOME
 
 
-def _secrets():
-    try:
-        return st.secrets
-    except Exception:  # noqa: BLE001 - no secrets file locally
-        return None
-
-
-def _yahoo_return() -> None:
-    """Back from Yahoo's sign-in page (?code=...&state=...): swap the code for a token, kept in this
-    session only, then open the league the visitor asked for (carried in the signed state)."""
-    code, state = st.query_params.get("code"), st.query_params.get("state")
-    if not (code and state):
-        return
-    from tradecalc.platforms.yahoo import exchange_code, oauth_config, verify_state
-
-    oauth = oauth_config(_secrets())
-    data = verify_state(oauth, state) if oauth else None
-    st.query_params.clear()
-    if data is None:
-        st.error("That Yahoo sign-in link expired or didn't come from this app. Sign in again.")
-        return
-    try:
-        st.session_state["yahoo_token"] = exchange_code(oauth, code)
-    except Exception as e:  # noqa: BLE001
-        st.error(str(e))
-        return
-    if data.get("league"):
-        st.query_params.update({"platform": "yahoo", "league": str(data["league"])})
-    st.rerun()
-
-
-_yahoo_return()
 REF = _ref_from_url()
 IS_HOME = (REF.platform, REF.league_id) == (HOME.platform, HOME.league_id)
 CREDS = st.session_state.get("creds", {}).get(REF.key) or Credentials()
-if REF.platform == "yahoo":
-    CREDS = Credentials(yahoo_token=st.session_state.get("yahoo_token") or {})
 
 
 def league_picker(expanded: bool = False) -> None:
-    """Sidebar: open another league from ESPN, Sleeper or Yahoo by ID or link."""
+    """Sidebar: open another ESPN league by ID or link."""
     with st.sidebar.expander("🏀 Open a league", expanded=expanded):
-        plat = st.selectbox("Site", list(PLATFORMS), format_func=PLATFORMS.get, key="pick_platform",
-                            index=list(PLATFORMS).index(REF.platform) if REF.platform in PLATFORMS else 0,
-                            help="Only needed for a bare ID; a pasted link tells the app which site it's from.")
-        text = st.text_input("League ID or link", key="pick_league",
+        text = st.text_input("ESPN league ID or link", key="pick_league",
                              placeholder="e.g. 1331882803, or paste the league's page link")
-        new = Credentials()
-        if plat == "espn":
-            with st.popover("Private ESPN league?"):
-                st.markdown(
-                    "A private league needs two cookies from your ESPN login. In a browser where you're signed in "
-                    "to ESPN: open developer tools → **Application** (Chrome) or **Storage** (Firefox/Safari) → "
-                    "Cookies → `espn.com`, and copy `espn_s2` and `SWID`.\n\n"
-                    "They stay in this browser tab's session only: the app never saves them, and anyone with them "
-                    "can see your league, so don't share them.")
-                new = Credentials(st.text_input("espn_s2", type="password", key="pick_s2"),
-                                  st.text_input("SWID", type="password", key="pick_swid"))
-        elif plat == "yahoo":
-            if _yahoo_picker(text):
-                return
+        with st.popover("Private ESPN league?"):
+            st.markdown(
+                "A private league needs two cookies from your ESPN login. In a browser where you're signed in "
+                "to ESPN: open developer tools → **Application** (Chrome) or **Storage** (Firefox/Safari) → "
+                "Cookies → `espn.com`, and copy `espn_s2` and `SWID`.\n\n"
+                "They stay in this browser tab's session only: the app never saves them, and anyone with them "
+                "can see your league, so don't share them.")
+            new = Credentials(st.text_input("espn_s2", type="password", key="pick_s2"),
+                              st.text_input("SWID", type="password", key="pick_swid"))
         if st.button("Open league", type="primary", width="stretch"):
             try:
-                r = parse_league_input(text, plat)
+                r = parse_espn_league(text)
             except ValueError as e:
                 st.error(str(e))
                 return
@@ -164,54 +123,9 @@ def league_picker(expanded: bool = False) -> None:
             if (r.platform, r.league_id) != (HOME.platform, HOME.league_id):
                 st.query_params.update(r.query())
             st.rerun()
-        if REF != DEMO and st.button("Try the demo league", width="stretch",
-                                     help="12 teams drafted by the computer, real NBA games and box scores."):
-            st.query_params.clear()
-            st.query_params.update(DEMO.query())
-            st.rerun()
         if not IS_HOME and st.button("Back to the default league", width="stretch"):
             st.query_params.clear()
             st.rerun()
-
-
-def _yahoo_picker(text: str) -> bool:
-    """Yahoo needs a sign-in first; once signed in, the visitor picks from their own leagues. True when
-    this replaced the usual Open button."""
-    from tradecalc.platforms.yahoo import YahooClient, auth_url, oauth_config, sign_state, user_leagues
-
-    oauth = oauth_config(_secrets())
-    if oauth is None:
-        st.caption("Yahoo sign-in isn't set up on this server yet (the site owner registers a Yahoo app: "
-                   "see tradecalc/platforms/yahoo.py).")
-        return True
-    token = st.session_state.get("yahoo_token")
-    if not token:
-        lid = ""
-        try:
-            lid = parse_league_input(text, "yahoo").league_id if text else ""
-        except ValueError:
-            pass
-        st.link_button("Sign in with Yahoo", auth_url(oauth, sign_state(oauth, {"league": lid})), width="stretch")
-        st.caption("Yahoo only shares a league with its members, so sign in with your Yahoo account. The app keeps "
-                   "the sign-in for this browser session only and can only read your leagues.")
-        return True
-    if "yahoo_leagues" not in st.session_state:
-        try:
-            st.session_state.yahoo_leagues = [lg for lg in user_leagues(YahooClient(token, oauth))]
-        except Exception as e:  # noqa: BLE001
-            st.error(f"Couldn't list your Yahoo leagues: {e}")
-            return True
-    leagues = st.session_state.yahoo_leagues
-    if not leagues:
-        st.caption("No NBA leagues on this Yahoo account this season.")
-        return True
-    pick = st.selectbox("Your Yahoo leagues", leagues, format_func=lambda lg: f"{lg['name']} ({lg['scoring_type']})",
-                        key="pick_yahoo")
-    if st.button("Open league", type="primary", width="stretch", key="open_yahoo"):
-        st.query_params.clear()
-        st.query_params.update({"platform": "yahoo", "league": str(pick["league_id"])})
-        st.rerun()
-    return True
 
 
 @st.cache_resource
@@ -237,8 +151,7 @@ def _creds_key(c: Credentials) -> str:
     import hashlib
 
     ck = c.espn_cookies()
-    who = (repr(sorted(ck.items())) if ck else "") + str(c.yahoo_token.get("xoauth_yahoo_guid")
-                                                         or c.yahoo_token.get("refresh_token") or "")
+    who = repr(sorted(ck.items())) if ck else ""
     return hashlib.sha256(who.encode()).hexdigest()[:16] if who else ""
 
 
@@ -270,9 +183,8 @@ except (LeagueNotFound, UnsupportedLeague) as e:
     st.error(str(e))
     league_picker(expanded=True)
     st.stop()
-except Exception as e:  # noqa: BLE001 - a platform outage or a league the app can't read
-    st.error(f"Couldn't load this league from {PLATFORMS.get(REF.platform, REF.platform)}: {e}. "
-             "Try again in a minute, or open another league.")
+except Exception as e:  # noqa: BLE001 - an ESPN outage or a league the app can't read
+    st.error(f"Couldn't load this league from ESPN: {e}. Try again in a minute, or open another league.")
     league_picker(expanded=True)
     st.stop()
 for w in warnings:
@@ -301,7 +213,7 @@ _tc2.caption("Pick your team — every tab switches to it. Bookmark the link to 
 with st.sidebar:
     meta = state.league.meta
     st.caption(f"League: {meta.name if meta else state.league.settings.get('name', '')} · "
-               f"{PLATFORMS.get(REF.platform, REF.platform.title())} · {len(team_ids)} teams")
+               f"ESPN · {len(team_ids)} teams")
     st.caption(f"Model date: {state.today:%b %d, %Y}")
     if SH["last_refresh"].get(REF.key):
         st.caption(f"Last manual refresh: {_et(SH['last_refresh'][REF.key], '%b %d %H:%M')}")

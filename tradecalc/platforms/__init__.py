@@ -96,8 +96,26 @@ def parse_league_input(text: str, platform: str | None = None) -> LeagueRef:
             raise ValueError("A Yahoo league ID is a number, like 12345.")
         lid = m.group(1)
     elif not lid.isdigit():
-        raise ValueError(f"A {PLATFORMS[platform]} league ID is a number.")
+        name = PLATFORMS[platform]
+        raise ValueError(f"{'An' if name[0] in 'AEIOU' else 'A'} {name} league ID is a number.")
     return LeagueRef(platform, lid)
+
+
+ESPN_ONLY = ("This app works with ESPN leagues only. Enter your ESPN league ID (a number, like 1331882803) or "
+             "paste your ESPN league page's link.")
+
+
+def parse_espn_league(text: str) -> LeagueRef:
+    """An ESPN league ID or ESPN league page link -> LeagueRef. The app opens ESPN leagues only, so a link or
+    ID from any other site is refused with ESPN_ONLY. (The Sleeper, Yahoo and demo loaders below still work
+    from code; the app doesn't offer them because they haven't been tried on live leagues.)"""
+    t = (text or "").strip()
+    if any(c in t for c in "/.:") and "espn" not in t.lower():   # a link (or a Yahoo-style key) from elsewhere
+        raise ValueError(ESPN_ONLY)
+    r = parse_league_input(t, "espn")
+    if r.platform != "espn":
+        raise ValueError(ESPN_ONLY)
+    return r
 
 
 def load(ref: LeagueRef, conn, cfg, creds: Credentials | None = None, force: bool = False, nba=None):
@@ -179,5 +197,5 @@ def league_config(base, meta: LeagueSettings):
 
 DEMO = LeagueRef("demo", "demo")
 
-__all__ = ["DEMO", "LeagueRef", "Credentials", "LeagueSettings", "LeagueNotFound", "UnsupportedLeague", "PLATFORMS",
-           "parse_league_input", "load", "league_config", "home_ref", "nba_context"]
+__all__ = ["DEMO", "ESPN_ONLY", "LeagueRef", "Credentials", "LeagueSettings", "LeagueNotFound", "UnsupportedLeague",
+           "PLATFORMS", "parse_league_input", "parse_espn_league", "load", "league_config", "home_ref", "nba_context"]
