@@ -58,6 +58,12 @@ for any two teams), Trade builder, Trade finder, Streaming (weekly drop / pickup
 history), Forecast tests, Model audit (multi-season accuracy tests, before/after, break tests;
 report in `docs/model_audit.md`), Methodology (every formula: `docs/methodology.md`), Help.
 
+**Look and feel.** The app has a retro arcade theme: its own pixel font (TC Pixel, drawn in
+`tradecalc/ui/pixelfont.py`), chunky panels and buttons that press in, and a light and a dark palette that
+follow the device setting. Each team has a pixel basketball mascot. Matchups, simulations and scorecard weeks
+play as an animated head-to-head, and trade verdicts get stamped, with coins for an ACCEPT. Turning on
+"reduce motion" on your device shows everything still. Details and rules for changing it: `docs/design.md`.
+
 ## Projection engine
 Game-by-game simulation with per-stat models, minutes from rotations/depth charts, teammate usage,
 opponent defense and pace, injuries, back-to-back rest and coach tendencies. Method and validation:

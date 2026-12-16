@@ -52,8 +52,9 @@ def standings_vs_expected(st, state, predictions: pd.DataFrame) -> None:
                "week, the share of the other teams your score beat. Ties count half; ranked by wins, then points.")
 
 
-def render(st, season: str, state=None, me: int | None = None) -> None:
-    """Two views: one team's scorecard (defaults to `me`, the visitor's team) and the whole league."""
+def render(st, season: str, state=None, me: int | None = None, league_key: str = "") -> None:
+    """Two views: one team's scorecard (defaults to `me`, the visitor's team) and the whole league.
+    league_key picks the teams' mascots (the same ones the rest of the app shows)."""
     t = tracking.load(season)
     st.markdown("""
 Every day the model's predictions are written down **before** the games are played: each team's
@@ -66,7 +67,7 @@ never changed afterwards.
         return
     team_tab, league_tab = st.tabs(["🎯 Team scorecard", "🏆 Whole league"])
     with team_tab:
-        team_scorecard(st, t, me)
+        team_scorecard(st, t, me, league_key)
     with league_tab:
         _league_view(st, t, state, season)
 
@@ -172,11 +173,11 @@ def _league_view(st, t: dict, state, season: str) -> None:
 # Colors by job (validated for colour-blind separation in light and dark): the two series of the weekly
 # chart, the two parts of a player's gap, and the diverging pair for above / below projection.
 _SC = {"light": {"proj": "#f47230", "actual": "#257de0", "games": "#6a4ce2", "scoring": "#00b894", "up": "#257de0",
-                 "down": "#ec4647", "mid": "#efefef", "ink": "#191919", "ink2": "#666666", "rule": "#c2c2c2",
-                 "surface": "#ffffff"},
+                 "down": "#ec4647", "mid": "#e4e0d6", "ink": "#1e1a33", "ink2": "#59536f", "rule": "#c9bf9f",
+                 "surface": "#f6f1e3"},
        "dark": {"proj": "#e76624", "actual": "#338ced", "games": "#9887ef", "scoring": "#00a888", "up": "#338ced",
-                "down": "#eb6263", "mid": "#383838", "ink": "#efefef", "ink2": "#9c9c9c", "rule": "#474747",
-                "surface": "#0e1117"}}
+                "down": "#eb6263", "mid": "#3a3946", "ink": "#f3efe0", "ink2": "#b3acd6", "rule": "#3a3466",
+                "surface": "#13112a"}}   # surfaces and inks match the arcade theme (.streamlit/config.toml)
 _PART = {"from_games": "Games played vs expected", "from_scoring": "Points per game vs projection"}
 
 
@@ -299,7 +300,37 @@ def _league_chart(lt: pd.DataFrame, team: int, C: dict):
         height=max(26 * len(q), 160))
 
 
-def team_scorecard(st, t: dict, me: int | None = None) -> None:
+def week_card(row, team_name: str, opp_name: str, team: int, league_key: str = "") -> str:
+    """One week as a head-to-head: the final scores count up (or the projections, before the week is over),
+    the meter shows the pre-week win chance, and the winner gets the crown. An upset leaves the favorite
+    shocked."""
+    from tradecalc.ui import arcade as A
+
+    p = float(row.win_prob) if pd.notna(row.win_prob) else None
+    seed_me, seed_opp = A.team_seed(league_key, team), A.team_seed(league_key, row.get("opp_id"))
+    if not row.graded:
+        flag, tone = A.odds_banner(p) if p is not None else ("", "hi")
+        sd = f"± {row.proj_sd:,.0f}" if pd.notna(row.get("proj_sd")) else ""
+        return A.versus(A.Fighter(team_name, seed_me, row.proj_points, "", sd),
+                        A.Fighter(opp_name, seed_opp, row.opp_proj, "", ""),
+                        p, head=f"Week {int(row.week)} · projected points · not finished", banner=flag, tone=tone)
+    res = row.result
+    mood = {"W": ("happy", "sad"), "L": ("sad", "happy"), "T": ("ready", "ready")}[res]
+    if row.upset:                                   # the favorite didn't see it coming
+        mood = ("happy", "wow") if res == "W" else ("wow", "happy")
+    flag = {"W": "Win", "L": "Loss", "T": "Tie"}[res] + (" · upset!" if row.upset else "") + \
+        f" · {row.actual_points:,.0f}–{row.opp_actual_points:,.0f}"
+    tone = {"W": "good", "L": "bad", "T": "meh"}[res]
+    opp_proj = f"projected {row.opp_proj:,.0f}" if pd.notna(row.opp_proj) else ""
+    return A.versus(
+        A.Fighter(team_name, seed_me, row.actual_points, "", f"projected {row.proj_points:,.0f}", mood[0],
+                  crown=res == "W"),
+        A.Fighter(opp_name, seed_opp, row.opp_actual_points, "", opp_proj, mood[1], crown=res == "L"),
+        p, head=f"Week {int(row.week)} · final score", banner=flag, tone=tone,
+        meter_labels=(f"Pre-week chance {p:.0%}", f"{1 - p:.0%}") if p is not None else None)
+
+
+def team_scorecard(st, t: dict, me: int | None = None, league_key: str = "") -> None:
     """Pick a team: every week's projection next to the result, then any week player by player, the
     outliers, and how the team compares with the rest of the league."""
     from tradecalc import scorecard as SC
@@ -356,15 +387,16 @@ def team_scorecard(st, t: dict, me: int | None = None) -> None:
     pl = SC.week_players(t, team, wk)
 
     opp = row.get("opp") or "?"
+    st.html(week_card(row, names[team], opp, team, league_key))
     if row.graded:
         verdict = {"W": "won", "L": "lost", "T": "tied"}[row.result]
         upset = " — an upset" if row.upset else ""
-        st.markdown(f"**Week {wk} vs {opp}:** projected **{row.proj_points:,.0f}** to {row.opp_proj:,.0f} "
-                    f"({row.win_prob:.0%} to win). Final: **{row.actual_points:,.0f}** to {row.opp_actual_points:,.0f}, "
-                    f"{verdict}{upset}.")
+        st.caption(f"Week {wk} vs {opp}: projected {row.proj_points:,.0f} to {row.opp_proj:,.0f} "
+                   f"({row.win_prob:.0%} to win). Final: {row.actual_points:,.0f} to {row.opp_actual_points:,.0f}, "
+                   f"{verdict}{upset}. Pick another week above, or click one in the chart, to replay it.")
     else:
-        st.markdown(f"**Week {wk} vs {opp}:** projected **{row.proj_points:,.0f}** to {row.opp_proj:,.0f} "
-                    f"({row.win_prob:.0%} to win). Not finished yet.")
+        st.caption(f"Week {wk} vs {opp}: projected {row.proj_points:,.0f} to {row.opp_proj:,.0f} "
+                   f"({row.win_prob:.0%} to win). Not finished yet.")
 
     left, right = st.columns([3, 2])
     with left:

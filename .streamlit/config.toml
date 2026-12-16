@@ -3,3 +3,62 @@ toolbarMode = "viewer"
 
 [server]
 headless = true
+enableStaticServing = true          # serves tradecalc/static/ (the TC Pixel font) at app/static/
+
+# Retro arcade look: the app's own pixel font (tradecalc/ui/pixelfont.py) for headings, square corners,
+# chunky borders, and a light and a dark palette. tradecalc/ui/arcade.py adds the rest in CSS.
+[theme]
+font = "sans-serif"
+headingFont = "TC Pixel, monospace"
+headingFontSizes = ["32px", "24px", "20px", "16px", "16px", "12px"]   # whole multiples of the 8-pixel em
+headingFontWeights = [400, 400, 400, 400, 400, 400]                  # a pixel font has no bold
+metricValueFontSize = "24px"
+baseRadius = "none"
+buttonRadius = "none"
+showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "TC Pixel"
+url = "app/static/tc-pixel.ttf"
+weight = "400"
+style = "normal"
+
+[theme.sidebar]
+headingFontSizes = ["24px", "20px", "16px", "16px", "12px", "12px"]
+headingFontWeights = [400, 400, 400, 400, 400, 400]
+
+# Light: cream cartridge label, ink outlines.
+[theme.light]
+primaryColor = "#c2255c"
+backgroundColor = "#f6f1e3"
+secondaryBackgroundColor = "#ebe2c8"
+textColor = "#1e1a33"
+borderColor = "#2b2545"
+linkColor = "#1f5fbf"
+redColor = "#c92a3e"
+orangeColor = "#a35200"
+yellowColor = "#806200"
+greenColor = "#1d7a43"
+blueColor = "#1f5fbf"
+violetColor = "#6a45c4"
+dataframeHeaderBackgroundColor = "#ebe2c8"
+codeBackgroundColor = "#ebe2c8"
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+# Dark: arcade cabinet at night, coin-slot yellow.
+[theme.dark]
+primaryColor = "#ffcf3f"
+backgroundColor = "#13112a"
+secondaryBackgroundColor = "#201c44"
+textColor = "#f3efe0"
+borderColor = "#4d4685"
+linkColor = "#5aaeff"
+redColor = "#ff6b7a"
+orangeColor = "#ffa53d"
+yellowColor = "#ffd84a"
+greenColor = "#3ddc84"
+blueColor = "#5aaeff"
+violetColor = "#b79bff"
+dataframeHeaderBackgroundColor = "#201c44"
+codeBackgroundColor = "#201c44"
+chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]

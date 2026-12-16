@@ -50,6 +50,12 @@ def _finished_results(state) -> tuple[dict, dict, dict, dict]:
     return w, l, t, pts
 
 
+def records(state) -> dict[int, str]:
+    """Each team's record from the weeks that are over, like "5-2" or "4-2-1"."""
+    w, l, t, _ = _finished_results(state)
+    return {tid: f"{int(w[tid])}-{int(l[tid])}" + (f"-{int(t[tid])}" if t[tid] else "") for tid in w}
+
+
 def _weekly_scores_quick(state, week, rng, n, team_form: dict | None = None) -> dict[int, np.ndarray]:
     out = {}
     for tid, roster in state.rosters.items():

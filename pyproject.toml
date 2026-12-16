@@ -23,7 +23,7 @@ build-backend = "setuptools.build_meta"
 include = ["tradecalc*"]
 
 [tool.setuptools.package-data]
-tradecalc = ["config/*.yaml"]
+tradecalc = ["config/*.yaml", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tradecalc/tests"]

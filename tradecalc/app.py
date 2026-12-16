@@ -19,6 +19,10 @@ import streamlit as st  # noqa: E402
 
 st.set_page_config(page_title="Trade Calculator", page_icon="🏀", layout="wide")
 
+from tradecalc.ui import arcade  # noqa: E402
+
+arcade.inject(st)                 # retro arcade look: pixel font, chunky panels, animations
+
 # Streamlit secrets -> environment: ESPN cookies for the default league, needed only if it's private.
 try:
     for _k in ("ESPN_S2", "SWID"):
@@ -290,10 +294,18 @@ with tab_match:
     st.caption(f"Days remaining in this projection: {left_from:%a %b %d} – {wk.end:%a %b %d}"
                + (f" · already scored through {last1:%a %b %d}: you {b1:,.0f}, them {b2:,.0f}" if (b1 or b2) else ""))
     pn = p_win(d1.M, d1.V, d2.M, d2.V, cfg['model'].get('matchup_shrink', 1.0))
-    c1, c2, c3 = st.columns(3)
-    c1.metric(state.team_name(ME), f"{d1.M:,.0f} pts", f"± {d1.V ** 0.5:.0f}", delta_color="off")
-    c2.metric(state.team_name(opp), f"{d2.M:,.0f} pts", f"± {d2.V ** 0.5:.0f}", delta_color="off")
-    c3.metric("Win probability", f"{pn:.0%}")
+    from tradecalc.trade.standings import records as _records
+
+    rec = _records(state)
+    flag, tone = arcade.odds_banner(pn)
+    so_far = (lambda b: f" · {b:,.0f} so far" if (b1 or b2) else "")
+    st.html(arcade.versus(
+        arcade.Fighter(state.team_name(ME), arcade.team_seed(REF.key, ME), d1.M, f"You · {rec.get(ME, '')}",
+                       f"± {d1.V ** 0.5:.0f}{so_far(b1)}"),
+        arcade.Fighter(state.team_name(opp), arcade.team_seed(REF.key, opp), d2.M, rec.get(opp, ""),
+                       f"± {d2.V ** 0.5:.0f}{so_far(b2)}"),
+        pn, head=f"Week {wk.number} · {wk.start:%b %d} – {wk.end:%b %d} · projected points",
+        live=bool(b1 or b2) and wk.start <= state.today <= wk.end, banner=flag, tone=tone))
     if st.toggle("Check with Monte Carlo (10,000 simulated weeks)"):
         st.caption(f"Monte Carlo: {p_win_monte_carlo(d1, d2, state, cfg['trade']['monte_carlo_sims']):.1%}")
 
@@ -364,11 +376,14 @@ with tab_league:
         c1.info("Quick forecast (season model). Press **Run detailed forecast** for the game-by-game engine.")
 
     champ, last = fc.iloc[0], fc.iloc[-1]
-    st.markdown(f"## 🏆 Projected champion: **{champ['team']}**")
-    st.markdown(f"Wins the league in **{champ['p_first']:.0%}** of simulated seasons, averaging "
-                f"**{champ['exp_wins']:.1f}** wins.")
-    st.error(f"💩 **{last_place_line(fc)}**  ·  projected last with {last['exp_wins']:.1f} wins "
-             f"({last['p_last']:.0%} chance of finishing dead last)")
+    b1, b2 = st.columns(2)
+    b1.html(arcade.banner("🏆 Projected champion", champ["team"],
+                          f"Wins the league in {champ['p_first']:.0%} of simulated seasons, averaging "
+                          f"{champ['exp_wins']:.1f} wins.", icon="trophy", tone="hi", burst="confetti"))
+    b2.html(arcade.banner("💩 Game over", last_place_line(fc),
+                          f"Projected last with {last['exp_wins']:.1f} wins ({last['p_last']:.0%} chance of "
+                          f"finishing dead last).", mascot=(arcade.team_seed(REF.key, int(last["team_id"])), "sad"),
+                          tone="bad"))
 
     show = pd.DataFrame({
         "Team": [("👤 " if r.team_id == ME else "") + r.team for r in fc.itertuples()],
@@ -394,7 +409,8 @@ with tab_league:
     st.altair_chart(
         alt.Chart(heat).mark_rect().encode(
             x=alt.X("Finish:O", title="Final rank"), y=alt.Y("Team:N", sort=order, title=None),
-            color=alt.Color("Share:Q", scale=alt.Scale(scheme="blues"), legend=alt.Legend(format="%")),
+            color=alt.Color("Share:Q", scale=alt.Scale(range=arcade.SEQ_BLUE[arcade.theme_type(st)]),
+                            legend=alt.Legend(format="%")),
             tooltip=["Team", "Finish", alt.Tooltip("Share:Q", format=".0%")]),
         width="stretch")
 
@@ -469,20 +485,26 @@ with tab_sim:
                               + ", ".join(f"{k} {v:,.0f}" for k, v in res.banked.items()) if any(res.banked.values()) else ""))
             else:
                 st.caption("This week is over; totals are the actual points scored.")
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric(f"{la} wins", f"{res.p_win:.1%}")
-            m2.metric(f"{lb} wins", f"{1 - res.p_win - res.p_tie:.1%}")
-            m3.metric(f"{la} projected", f"{A.mean():,.0f}", f"80%: {np.percentile(A, 10):,.0f}–{np.percentile(A, 90):,.0f}",
-                      delta_color="off")
-            m4.metric(f"{lb} projected", f"{B.mean():,.0f}", f"80%: {np.percentile(B, 10):,.0f}–{np.percentile(B, 90):,.0f}",
-                      delta_color="off")
+            p_b = 1 - res.p_win - res.p_tie
+            flag = f"{la} wins {res.p_win:.0%} of {len(A):,} sims" + (f" · {res.p_tie:.0%} ties" if res.p_tie >= 0.005 else "")
+            tone = ("good" if (res.p_win > p_b) == (ta_ == ME) else "bad") if ME in (ta_, tb_) else "hi"
+            st.html(arcade.versus(
+                arcade.Fighter(la, arcade.team_seed(REF.key, ta_), A.mean(), "You" if ta_ == ME else "",
+                               f"80%: {np.percentile(A, 10):,.0f}–{np.percentile(A, 90):,.0f}"),
+                arcade.Fighter(lb, arcade.team_seed(REF.key, tb_), B.mean(), "You" if tb_ == ME else "",
+                               f"80%: {np.percentile(B, 10):,.0f}–{np.percentile(B, 90):,.0f}"),
+                res.p_win, head=f"Week {wk_} · average of {len(A):,} simulated weeks", banner=flag, tone=tone,
+                meter_labels=(f"{res.p_win:.1%}", f"{p_b:.1%}")))
             k = min(len(A), 5000)
             dist = pd.DataFrame({"Points": np.concatenate([A[:k], B[:k]]), "Team": [la] * k + [lb] * k})
-            hist = alt.Chart(dist).mark_area(opacity=0.45, interpolate="step").encode(
+            # A light fill plus a full-colour stepped outline per team: the overlap stays readable and the
+            # colours match the two sides of the card above.
+            hist = alt.Chart(dist).encode(
                 x=alt.X("Points:Q", bin=alt.Bin(maxbins=60)), y=alt.Y("count()", stack=None, title="Simulations"),
-                color=alt.Color("Team:N", legend=alt.Legend(orient="top"),
-                                scale=alt.Scale(domain=[la, lb], range=["#3b82f6", "#f97316"])))
-            st.altair_chart(hist, width="stretch")
+                color=alt.Color("Team:N", legend=alt.Legend(orient="top", symbolType="square", symbolOpacity=1),
+                                scale=alt.Scale(domain=[la, lb], range=list(arcade.sides(st)))))
+            st.altair_chart(hist.mark_area(opacity=0.2, interpolate="step")
+                            + hist.mark_line(interpolate="step", strokeWidth=2), width="stretch")
             diff = pd.DataFrame({"Margin": (A - B)[:k]})
             st.caption(f"Margin ({la} − {lb}): mean {np.mean(A - B):+.0f}, 80% range "
                        f"{np.percentile(A - B, 10):+.0f} to {np.percentile(A - B, 90):+.0f}")
@@ -644,8 +666,15 @@ with tab_build:
         from tradecalc.trade.explain import explain
 
         ex = explain(r, state)
-        color = {"ACCEPT": "green", "DECLINE": "red"}.get(r.verdict, "orange")
-        st.markdown(f"### Verdict: :{color}[{r.verdict}]")
+        def _mood(d):
+            return "happy" if d > 0.02 else "sad" if d < -0.02 else "ready"
+
+        st.html(arcade.trade_battle(
+            arcade.Fighter(state.team_name(side), arcade.team_seed(REF.key, side),
+                           sub="You" if mine else "", mood=_mood(r.you.d_wins)),
+            arcade.Fighter(state.team_name(partner), arcade.team_seed(REF.key, partner), mood=_mood(r.partner.d_wins)),
+            r.you.d_wins, r.partner.d_wins, r.verdict, pts_you=r.you.d_pts, pts_them=r.partner.d_pts,
+            head=f"Trade check · verdict for {state.team_name(side)}"))
         st.markdown(ex.paragraph)
         icon = {1: ":green[▲] ", -1: ":red[▼] ", 0: ""}
         st.markdown("\n".join(f"- {icon[s]}{b}" for s, b in zip(ex.signs, ex.bullets)))
@@ -1014,7 +1043,7 @@ with tab_track:
 
     st.header("Season tracker: prediction vs actual")
     if IS_HOME:
-        tracking_page.render(st, cfg["league"]["nba_season"], state, ME)
+        tracking_page.render(st, cfg["league"]["nba_season"], state, ME, REF.key)
     else:
         st.info("The season tracker freezes each week's prediction the morning before the week starts, then "
                 "scores it against the result: an honest record of how the model did. It needs a place to keep "
