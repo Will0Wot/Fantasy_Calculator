@@ -5,7 +5,7 @@ tab, from a hash of the league and team. On the Heat check and the forecast bann
 (a 90s colourway, a different one per team); in a head-to-head it wears its side's colour (gold on the left,
 pink on the right), like home and away uniforms, so it matches the win meter under it.
 
-A baller is drawn in layers (body, hair, face, shades, the two digits of the number). Each layer is one
+A baller is drawn in layers (body, hair, face, beard, shades, the two digits of the number). Each layer is one
 element whose box-shadows are its pixels, defined once in the stylesheet with colour variables (--j jersey,
 --sk skin...): a team's player is a few hundred bytes of HTML. Effects (flames, a rain cloud, a storm, a
 crown, a dribbled ball) are drawn the same way and animated with stepped keyframes.
@@ -35,7 +35,7 @@ def m(half: str) -> str:
 W, H = 20, 35                       # grid size; rows 0-3 are room for tall hair
 BALLER_COLORS = {
     "K": INK, "W": "#ffffff", "B": "#5aaeff",
-    "s": "var(--sk)", "d": "var(--skd)", "h": "var(--hr)", "A": "var(--hb)",
+    "s": "var(--sk)", "d": "var(--skd)", "h": "var(--hr)", "A": "var(--hb)", "b": "var(--bd, var(--hr))",
     "J": "var(--j)", "j": "var(--jd)", "T": "var(--jt)", "E": "var(--sh)", "e": "var(--she)",
 }
 BODY = [m(h) for h in [
@@ -72,6 +72,11 @@ BODY = [m(h) for h in [
     "...KEEeEK.",
     "...KKKKKK.",  # 34 soles
 ]]
+def _rows(rows: dict[int, str]) -> dict[int, str]:
+    """A layer from rows given whole (20 wide) or as a left half to mirror."""
+    return {r: h if len(h) == W else m(h) for r, h in rows.items()}
+
+
 HAIR = {   # rows painted over the body; "top" is the first row of the head or hair (crowns and clouds sit on it)
     "crop": {},
     "hitop": {r: m(h) for r, h in {0: ".......KKK", 1: "......Khhh", 2: "......Khhh", 3: "......Khhh",
@@ -80,8 +85,40 @@ HAIR = {   # rows painted over the body; "top" is the first row of the head or h
     "afro": {r: m(h) for r, h in {1: "........KK", 2: "......KKhh", 3: ".....Khhhh", 4: "....Khhhhh",
                                   5: "....Khhhhh", 6: "....Khhhhh", 7: ".....Khsss"}.items()},
     "band": {6: m("......KAAA")},
+    # the phone app's: anyone can pick these in the Locker
+    "buzz": {6: m("......Ksss")},
+    "shaved": _rows({5: "......KsWssssK......", 6: "......Ksss"}),
+    "curls": _rows({2: ".......KK.", 3: "......KhhK", 4: ".....KhKhh", 5: ".....KhhKh", 6: "......Khhh"}),
+    "mohawk": _rows({1: ".........K", 2: "........Kh", 3: "........Kh", 4: ".......KKh", 5: "......Kddh", 6: "......Ksdh"}),
+    "cornrows": _rows({5: "......Khsh", 6: "......Khsh"}),
+    "bun": _rows({0: "........KK", 1: ".......Khh", 2: ".......Khh", 3: "........KK"}),
+    "long": _rows({4: ".......KKK", 5: "......Khhh", 6: ".....Khhhh", 7: "....KhKsss", 8: "....KhKsKs", 9: "....Khhsss",
+                   10: "....KhKssK", 11: "....KhhKss", 12: "....KhhhKd"}),
+    "locs": _rows({3: ".......KKK", 4: "......KhKh", 5: ".....KhKhh", 6: "....KhKhKh", 7: "....KhKsss", 8: "....KhKsKs",
+                   9: "....KhKsss", 10: "....KhKssK", 11: "....KhKKss", 12: "....KhK.Kd"}),
+    # ... and these are sold in its Shop (tradecalc/shop.py)
+    "bowl": _rows({4: ".....KKKKK", 5: ".....Khhhh", 6: ".....Khhhh", 7: ".....KKKKK"}),
+    "pompadour": _rows({1: "........KKKKK.......", 2: ".......KhhhhhK......", 3: "......KhhhhhhhK.....",
+                        4: "......KhhhhhhKK.....", 5: "......KhhhhhhK......"}),
+    "spacebuns": _rows({1: "....KK........KK....", 2: "...KhhK......KhhK...", 3: "...KhhKKKKKKKKhhK...",
+                        4: "....KKhhhhhhhhKK...."}),
+    "spikes": _rows({0: "...K....K.", 1: "...KK..KhK", 2: "....KhKhhh", 3: "....Khhhhh", 4: ".....Khhhh", 5: "......Khhh"}),
+    "megafro": _rows({0: "......KKKK", 1: "....KKhhhh", 2: "...Khhhhhh", 3: "..Khhhhhhh", 4: "..Khhhhhhh", 5: "..Khhhhhhh",
+                      6: "..Khhhhhhh", 7: "...KhhKsss", 8: "....KhKsKs", 9: ".....Kdsss"}),
 }
-HAIR_TOP = {"crop": 4, "hitop": 0, "bald": 4, "afro": 1, "band": 4}
+HAIR_TOP = {"crop": 4, "hitop": 0, "bald": 4, "afro": 1, "band": 4, "buzz": 4, "shaved": 4, "curls": 2, "mohawk": 1,
+            "cornrows": 4, "bun": 0, "long": 4, "locs": 3, "bowl": 4, "pompadour": 1, "spacebuns": 1, "spikes": 0,
+            "megafro": 0}
+# Facial hair, in front of the face (the mouth's cells, rows 10-11 x columns 8-11, are left to the mood). "b" is
+# stubble: the hair colour mixed into the skin (--bd, set with the player's colours).
+BEARDS = {
+    "stubble": {10: ".......b....b.......", 11: "........b..b........", 12: ".........bb........."},
+    "goatee": {12: "........KhhK........", 13: ".........hh........."},
+    "beard": {9: ".....Kdh....hdK.....", 10: "......Kh....hK......", 11: "......Kh....hK......",
+              12: ".......KhhhhK.......", 13: "........KhhK........"},
+    "chops": {8: "......Kh....hK......", 9: ".....Kdh....hdK.....", 10: "......Kh....hK......",
+              11: ".......Kh..hK......."},
+}
 _SAD = {10: m("......KssK"), 11: m(".......KKs")}
 FACES = {
     "ready": {},
@@ -128,9 +165,12 @@ KITS = [
 # A head-to-head: the side's colours (set by .tc-f1 / .tc-f2), ink numbers.
 SIDE_KIT = Kit("var(--tc-side)", "var(--tc-side-2)", INK, "#f4efe1", "var(--tc-side-2)")
 SKINS = [("#f1c27d", "#cfa266"), ("#e0ac69", "#b98b52"), ("#c68642", "#9e6a33"), ("#8d5524", "#6b3f19"),
-         ("#5c3a21", "#432a17"), ("#ffdbac", "#e0b88c")]
-HAIR_COLORS = ["#1f1a17", "#2b1d14", "#4a2f1d", "#1f1a17", "#7a4a24", "#d9a441"]
+         ("#5c3a21", "#432a17"), ("#ffdbac", "#e0b88c"),
+         ("#fbe2d0", "#e3bfa6"), ("#a86b3c", "#83502a"), ("#71462a", "#55331d"), ("#3a2417", "#291910")]   # the Locker's
+HAIR_COLORS = ["#1f1a17", "#2b1d14", "#4a2f1d", "#1f1a17", "#7a4a24", "#d9a441",
+               "#8e3b1f", "#c4622d", "#8f8c94"]                     # the Locker's: auburn, ginger, grey
 _HAIR_PICK = ["crop", "crop", "crop", "hitop", "hitop", "bald", "afro", "afro", "band", "band"]
+_PICK_SKINS, _PICK_HAIR_COLORS = 6, 6       # a team's look picks from the first ones only, so it never changes
 
 
 @dataclass(frozen=True)
@@ -145,7 +185,7 @@ class Look:
 def look(seed: str) -> Look:
     """A team's player: fixed for the team, different across teams and leagues."""
     b = hashlib.sha256(seed.encode()).digest()
-    return Look(_HAIR_PICK[b[0] % len(_HAIR_PICK)], b[1] % len(SKINS), b[2] % len(HAIR_COLORS), b[3] % 4 == 0,
+    return Look(_HAIR_PICK[b[0] % len(_HAIR_PICK)], b[1] % _PICK_SKINS, b[2] % _PICK_HAIR_COLORS, b[3] % 4 == 0,
                 str(b[4] % 100))
 
 
@@ -193,6 +233,7 @@ def baller_css() -> str:
            f".tc-bl > .tc-l3 {{ box-shadow: {_layer(SHADES)}; }}"]
     out += [f".tc-h-{n} > .tc-l1 {{ box-shadow: {_layer(rows)}; }}" for n, rows in HAIR.items() if rows]
     out += [f".tc-m-{n} > .tc-l2 {{ box-shadow: {_layer(rows)}; }}" for n, rows in FACES.items() if rows]
+    out += [f".tc-b-{n} > .tc-lw {{ box-shadow: {_layer(rows)}; }}" for n, rows in BEARDS.items()]
     for d, spec in DIGITS.items():
         px = [f"{x + 1}em {y + 1}em var(--jt)" for y, row in enumerate(spec.split("/"))
               for x, c in enumerate(row) if c == "#"]
@@ -390,7 +431,7 @@ def court_sprites() -> dict:
 
     glyphs = {ch: pixelfont._rows(spec) for ch, spec in pixelfont.GLYPHS.items()
               if not ch.islower() and len(spec.split("/")) <= pixelfont.ROWS}
-    return {"base": COURT_BASE, "arms": COURT_ARMS, "legs": COURT_LEGS, "hair": HAIR, "faces": FACES,
+    return {"base": COURT_BASE, "arms": COURT_ARMS, "legs": COURT_LEGS, "hair": HAIR, "faces": FACES, "beards": BEARDS,
             "shades": SHADES, "digits": DIGITS, "numx": {str(k): v for k, v in NUMBER_X.items()},
             "skins": SKINS, "hairColors": HAIR_COLORS, "ink": INK,
             "ball": [outlined(BALL), outlined(BALL_SPIN)], "colors": COLORS,

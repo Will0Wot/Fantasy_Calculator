@@ -119,6 +119,10 @@
   }
 
   // ------------------------------------------------------------------------------------------ the players
+  function mixHex(a, b, k) {                     // two #rrggbb colours mixed, k of the way to b (a beard's stubble)
+    const c = (h, i) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16) || 0;
+    return "#" + [0, 1, 2].map((i) => Math.round(c(a, i) * (1 - k) + c(b, i) * k).toString(16).padStart(2, "0")).join("");
+  }
   function overlay(g, layer) {
     if (!layer) return;
     for (const k in layer) {
@@ -131,6 +135,7 @@
     overlay(g, SPR.legs[legs]);
     overlay(g, SPR.hair[look[0]]);
     overlay(g, SPR.faces[face]);
+    if (look[5]) overlay(g, SPR.beards[look[5]]);              // a beard from the phone app's Locker
     if (look[3]) overlay(g, SPR.shades);
     overlay(g, SPR.arms[arms]);
     const num = String(look[4] || ""), xs = SPR.numx[String(num.length)];
@@ -929,9 +934,10 @@
       let c = this.sprites.get(key);
       if (c) return c;
       if (this.sprites.size > 600) this.sprites.clear();
-      const g = grid(a.look, arms, legs, a.face), side = this.col[a.team], sk = SPR.skins[a.look[1]] || SPR.skins[0];
+      const g = grid(a.look, arms, legs, a.face), side = this.col[a.team];
+      const sk = Array.isArray(a.look[1]) ? a.look[1] : SPR.skins[a.look[1]] || SPR.skins[0];   // a skin from the phone app's shop, or a tone
       const hc = a.look[2], hair = typeof hc === "string" && hc.charAt(0) === "#" ? hc : SPR.hairColors[hc];   // a colour from the phone app's shop, or one of the sprites'
-      const pal = { K: INK, W: "#ffffff", B: "#5aaeff", s: sk[0], d: sk[1], h: hair || INK, A: "#ffffff",
+      const pal = { K: INK, W: "#ffffff", B: "#5aaeff", s: sk[0], d: sk[1], h: hair || INK, A: "#ffffff", b: mixHex(hair || INK, sk[0], 0.55),
                     J: side[0], j: side[1], T: INK, E: "#f4efe1", e: side[1] };
       const made = canvas(20, 35), x2 = made[1];
       c = made[0];

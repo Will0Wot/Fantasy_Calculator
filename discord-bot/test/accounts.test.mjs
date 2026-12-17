@@ -273,18 +273,84 @@ test("buying: the shop's rules hold, and a purchase is worn and shown to everyon
   assert.equal(looks[3].lvl, r.json.level);
 });
 
-test("wearing only what you own, and a number only with the number", async () => {
+test("wearing only what you own; who the player is only from the Locker's choices", async () => {
   const e = env();
   const { token, me } = await signIn(e, 1);
-  const wear = (on, num = null) => call(e, "/api/wear", { on, num }, token);
+  const wear = (on, body) => call(e, "/api/wear", body === undefined ? { on } : { on, body }, token);
   assert.equal((await wear({ hat: "hat.wizard" })).status, 400);
   assert.equal((await wear({ face: "hat.party" })).status, 400);              // an item in the wrong slot
   const reward = me.own.find((id) => id === "hat.party");
   const ok = await wear({ hat: reward });
   assert.equal(ok.status, 200);
   assert.equal(ok.json.on.hat, "hat.party");
-  assert.equal((await wear({}, "23")).status, 400);
-  assert.equal((await call(e, "/api/looks")).json.teams[1].on.hat, "hat.party");
+  assert.equal(ok.json.body, null);                                          // the team's own look, so far
+  assert.ok(!ok.json.ach["fresh-face"]);
+
+  const body = { skin: 9, hair: "locs", hc: 7, beard: "beard", num: "23" };
+  const made = await wear({ hat: reward }, body);
+  assert.equal(made.status, 200);
+  assert.deepEqual(made.json.body, body);
+  assert.equal(made.json.num, "23");
+  assert.ok(made.json.ach["fresh-face"]);
+  const pub = (await call(e, "/api/looks")).json.teams[1];
+  assert.deepEqual(pub.body, body);
+  assert.equal(pub.on.hat, "hat.party");
+  for (const bad of [{ skin: 99 }, { skin: "2" }, { hair: "megafro" }, { hair: "<b>" }, { hc: 3 }, { beard: "santa" },
+                     { num: "123" }, { num: "x" }, [1, 2]]) {
+    assert.equal((await wear({}, bad)).status, 400, JSON.stringify(bad));    // a premium style is an item, not a body
+  }
+  const older = await call(e, "/api/wear", { on: {}, num: "7" }, token);    // an app from before the Locker
+  assert.equal(older.status, 200);
+  assert.deepEqual(older.json.body, { ...body, num: "7" });
+  assert.equal((await wear({}, null)).json.body, null);                      // back to the team's own look
+});
+
+test("the locker keeps outfits: what you own, in its six slots", async () => {
+  const e = env();
+  const { token } = await signIn(e, 1);
+  const fit = (slot, f) => call(e, "/api/fit", { slot, fit: f }, token);
+  const r = await fit(0, { on: { hat: "hat.party" }, body: { hair: "afro", skin: 4 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.fits.length, catalog.fits);
+  assert.deepEqual([r.json.fits[0].on, r.json.fits[0].body], [{ hat: "hat.party" }, { hair: "afro", skin: 4 }]);
+  assert.ok(r.json.fits.slice(1).every((f) => f === null));
+  assert.ok(r.json.ach["fit-check"]);
+  assert.equal((await fit(catalog.fits, { on: {} })).status, 400);
+  assert.equal((await fit(-1, { on: {} })).status, 400);
+  assert.equal((await fit(1, { on: { hat: "hat.wizard" } })).status, 400);  // not yours
+  assert.equal((await fit(1, { on: {}, body: { hair: "nope" } })).status, 400);
+  const cleared = await fit(0, null);
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.json.fits[0], null);
+  assert.ok(cleared.json.ach["fit-check"]);                                  // achievements stay earned
+});
+
+test("items now free in the Locker: their coins come back and the look they gave stays", async () => {
+  const store = kv(), e = env(store);
+  const { me } = await signIn(e, 1);
+  const key = "acct:999:" + me.id, doc = JSON.parse(store.m.get(key));
+  Object.assign(doc, { own: [...doc.own, "hair.afro", "hair.band", "gear.number"], spent: (doc.spent || 0) + 370, num: "8",
+                       on: { ...doc.on, hair: "hair.afro", number: "gear.number" } });
+  store.m.set(key, JSON.stringify(doc));
+  const now = (await call(e, "/api/me", undefined, (await account(e, "Alpha")).token)).json;
+  assert.ok(!now.own.some((id) => id.startsWith("hair.") || id === "gear.number"));
+  assert.equal(now.coins.spent, me.coins.spent);                             // 120 + 150 + 100 back
+  assert.deepEqual(now.body, { hair: "afro", num: "8" });                    // the afro it wore and its number
+  assert.equal(now.on.hair, undefined);
+  assert.equal(now.on.number, undefined);
+  assert.equal(JSON.parse(store.m.get(key)).num, undefined);
+
+  // an app from before the Locker whose first call after the change is a wear (with the old items on): the same
+  const token = (await account(e, "Alpha")).token;                           // (signed in before the change)
+  const old = JSON.parse(store.m.get(key));
+  Object.assign(old, { own: [...old.own, "hair.hitop"], on: { hair: "hair.hitop" }, num: "12", body: null });
+  store.m.set(key, JSON.stringify(old));
+  const worn = (await call(e, "/api/wear", { on: { hair: "hair.hitop" }, num: "12" }, token)).json;
+  assert.deepEqual(worn.body, { hair: "hitop", num: "12" });
+  assert.ok(!worn.own.includes("hair.hitop"));
+  const kept = JSON.parse(store.m.get(key));
+  assert.deepEqual(kept.body, { hair: "hitop", num: "12" });
+  assert.ok(!kept.own.includes("hair.hitop") && !("num" in kept));
 });
 
 test("gamer tags: sensible and nobody else's", async () => {

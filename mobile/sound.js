@@ -339,6 +339,12 @@
     tone(R, out, { t: t + 0.06, d: 0.08, f: "C6", to: "G6", glide: 0.05, wave: "p25", v: 0.06 });
     return 0.2;
   });
+  def("dice", 0.3, (R, t, o, out) => {           // Dress up's shuffle: dice rattle in a cup, land, ding
+    [0, 0.05, 0.11, 0.16, 0.24].forEach((at, i) => hiss(R, out, { t: t + at, d: 0.03, f: 2400 + i * 450, q: 4, v: 0.32, a: 0.001 }));
+    tone(R, out, { t: t + 0.32, d: 0.06, f: "E6", wave: "p25", v: 0.06, hold: true, r: 0.01 });
+    tone(R, out, { t: t + 0.39, d: 0.22, f: "B6", wave: "p25", v: 0.06 });
+    return 0.66;
+  });
   def("unequip", 0.08, (R, t, o, out) => {       // and off
     hiss(R, out, { t, d: 0.12, f: 5000, to: 1100, q: 1.3, v: 0.18, a: 0.03 });
     tone(R, out, { t: t + 0.04, d: 0.08, f: "G5", to: "C5", glide: 0.06, wave: "p25", v: 0.05 });
@@ -748,7 +754,7 @@
     ["Steal", () => scored({ kind: "steal", pts: 5 })], ["Sneakers", () => play("squeak")], ["Whistle", () => play("whistle")],
     ["Buzzer", () => play("buzzer")], ["Crowd", () => play("roar")], ["Organ", () => play("organ")],
     ["On fire", () => play("fire")], ["Rain cloud", () => play("rain")], ["Storm", () => play("thunder")],
-    ["Coin", () => play("coin")], ["Cha-ching", () => play("buy")], ["Try it on", () => play("equip")],
+    ["Coin", () => play("coin")], ["Cha-ching", () => play("buy")], ["Try it on", () => play("equip")], ["Shuffle", () => play("dice")],
     ["Recap", () => play("jingle")], ["Win", () => play("win")], ["Loss", () => play("loss")], ["Tie", () => play("tie")],
     ["Trade", () => play("trade")], ["Level up", () => play("levelup")], ["Achievement", () => play("unlock")],
   ];

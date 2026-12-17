@@ -130,14 +130,38 @@ def test_the_site_has_the_shop_tab_and_the_recap_show(site):
 
     out, _ = site
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert page.count('role="tab"') == 5 and page.count('role="tabpanel"') == 5
+    assert page.count('role="tab"') == 6 and page.count('role="tabpanel"') == 6
     tab = page.split('id="tab-shop"')[1].split("</button>")[0]
     assert "m-glyph" in tab and "<span>Shop</span>" in tab and 'class="m-dot"' in tab
     assert 'id="show"' in page and 'data-act="skip-show"' in page and 'data-act="close-show"' in page
     css = (out / "app.css").read_text(encoding="utf-8")
-    assert "repeat(5, 1fr)" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
+    assert "repeat(6, 1fr)" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
     app = (out / "app.js").read_text(encoding="utf-8")
     assert "const SHOP = " + json.dumps(shop.catalog(), separators=(",", ":")) + ";" in app
+
+
+def test_the_site_has_the_locker_and_dress_up(site):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    tab = page.split('id="tab-locker"')[1].split("</button>")[0]
+    assert "m-glyph" in tab and "<span>Locker</span>" in tab and 'data-tab="locker"' in tab
+    assert 'id="panel-locker"' in page
+    dress = page.split('id="dress"')[1].split("</div></div>")[0]
+    assert 'role="dialog"' in dress and 'aria-modal="true"' in dress and 'aria-labelledby="dress-title"' in dress and " hidden" in dress
+    assert 'id="dress-card"' in dress
+    app = (out / "app.js").read_text(encoding="utf-8")
+    art = json.loads(app.split("const ART = ")[1].split(";\n")[0])
+    assert set(art["glyphs"]) == set(M.DRESS_GLYPHS)                     # every icon Dress up draws comes with the app
+    css = (out / "app.css").read_text(encoding="utf-8")
+    for rule in (".m-lr ", ".m-lr-mirror", ".m-cup", ".m-fits", ".m-dx-stage", ".m-dx-ped", ".m-dx-opt", ".m-dx-slots", ".m-dx-me.m-dx-pet"):
+        assert rule in css, rule
+
+
+def test_the_dress_up_icons_are_whole():
+    assert set(M.DRESS_GLYPHS) <= set(M.GLYPHS) and len(set(M.DRESS_GLYPHS)) == len(M.DRESS_GLYPHS)
+    for name, rows in M.GLYPHS.items():
+        assert len(rows) == 9 and {len(r) for r in rows} == {9} and set("".join(rows)) <= {"#", "."}, name
+        assert "#" in "".join(rows), name
 
 
 def test_accounts_are_built_in_only_with_a_server(site, snap_file, tmp_path):

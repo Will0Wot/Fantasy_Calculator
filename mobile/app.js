@@ -1,13 +1,16 @@
 /* The phone app (tradecalc/mobile.py builds it; see docs/design.md, "The phone app").
 
-   Five tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
+   Six tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
    ESPN's live scores, read straight from the phone:
      Game    your matchup as the live court (court.js, the website's court) and its projected final
      Scores  every matchup of a week: live, final or ahead, and the week's trades
      Table   standings with expected records, and the season forecast
      Heat    every team as its pixel player, on fire or under a cloud
-     Shop    the coins every team earns buy your player's look: with accounts (API) your ESPN-linked account keeps
-             your level, coins and closet and everyone sees your outfit; without them, purchases stay on this phone
+     Shop    the coins every team earns buy your player's look: with accounts (API) your account, connected to your
+             ESPN team, keeps your level, coins and closet and everyone sees your outfit; without them, purchases
+             stay on this phone
+     Locker  your profile: a locker room whose mirror opens Dress up (who the player is, free; what it wears, from
+             the Shop), your saved outfits, your level, rewards, achievements, seasons and account
    Every finished week has a recap for every team (its score, best players, coins and trades, played out like a
    game's results screen), and every trade plays at center court.
    While NBA games are on, the app looks at ESPN every 40 seconds (plays.js turns the box scores into
@@ -140,15 +143,16 @@
   // ------------------------------------------------------------------------------------------ pixel players
   // The website's players (sprites.baller): the snapshot has each team's look and kit; the stylesheet has the art.
   // A team wears what it has on in the Shop: with accounts (API), its account's outfit, which everyone sees; without
-  // them, only your team, from what was bought on this phone.
+  // them, only your team, from what was bought on this phone. Who the player is (its body: skin tone, hairstyle, hair
+  // colour, beard, number) is the team's own look until it's made in the Locker; items go over it.
   const baseLook = (t, i) => ((app().looks || {})[String(t)] || [])[i || 0] || ["crop", 2, 0, 0, "23"];
   const baseKit = (t) => (app().kits || {})[String(t)] || ["#00a3ad", "#00737a", "#f4efe1", "#f4efe1", "#5b2a86", "#ffffff"];
 
-  function wearing(t) {                          // { on: {slot: id}, num } for team t's player, or null for its team kit
+  function wearing(t) {                          // { on: {slot: id}, body } for team t's player, or null for its team's own look
     if (API) {
-      if (S.acct && S.acct.team === t) return { on: S.acct.on || {}, num: S.acct.num };
+      if (S.acct && S.acct.team === t) return { on: S.acct.on || {}, body: S.acct.body || null };
       const L = S.looks && S.looks[String(t)];
-      return L ? { on: L.on || {}, num: L.num } : null;
+      return L ? { on: L.on || {}, body: L.body || null, num: L.num } : null;
     }
     return t === S.team ? wardrobe(t) : null;
   }
@@ -156,40 +160,53 @@
   function dressed(t, w) {                       // [look, kit, gear]; w: what the player wears (default: what team t has on)
     const look = baseLook(t, 0).slice(), kit = baseKit(t).slice(), gear = {};
     if (!w && !(w = wearing(t))) return [look, kit, gear];
-    const on = w.on || {};
+    const on = w.on || {}, b = w.body || {};
+    if (ART.skins[b.skin]) look[1] = b.skin;
+    if (b.hair && ART.hairTop[b.hair] !== undefined) look[0] = b.hair;
+    if (ART.hair[b.hc]) look[2] = b.hc;
+    if (BEARD.has(b.beard)) look[5] = b.beard;
+    const num = b.num === undefined || b.num === null ? w.num : b.num;   // (an account from before the Locker: its number)
+    if (/^\d{1,2}$/.test(String(num === undefined || num === null ? "" : num))) look[4] = String(num);
     const get = (slot) => { const it = item(on[slot]); return it && it.slot === slot ? it : null; };
     const k = get("kit"), sh = get("shoes"), fc = get("face"), hat = get("hat"), au = get("aura");
     if (k) { kit[0] = k.value[0]; kit[1] = k.value[1]; kit[2] = k.value[2]; if (k.value[3]) gear.fx = k.value[3]; if (k.art) gear.pattern = k.art; }
     if (sh) { kit[3] = sh.value[0]; kit[4] = sh.value[1]; if (sh.value[2]) gear.shfx = sh.value[2]; if (sh.art) gear.feet = sh.art; }
+    if (get("skin")) look[1] = get("skin").value;    // [skin, shade]
     if (get("hair")) look[0] = get("hair").value;
     if (get("dye")) look[2] = get("dye").value;
     if (fc) { if (fc.value === true) look[3] = 1; else gear.face = fc.art; }
-    if (hat) { gear.hat = hat.art; gear.hatTop = hat.top || 0; gear.hatHair = !!hat.hair; }
+    if (hat) { gear.hat = hat.art; gear.hatTop = hat.top || 0; gear.hatHair = !!hat.hair; gear.brim = hat.brim; }
     if (get("back")) gear.back = get("back").art;
     if (get("pet")) gear.pet = get("pet").art;
     if (au) { if (au.art) gear.sparkle = au.art; else gear.aura = au.value; }
     if (get("band")) { kit[5] = get("band").value; gear.band = 1; }
     if (get("chain")) { gear.chain = get("chain").value; gear.chainArt = get("chain").art || ""; }
     if (get("wrist")) gear.wrist = get("wrist").value;
-    if (item(on.number) && /^\d{1,2}$/.test(String(w.num))) look[4] = String(w.num);
     return [look, kit, gear];
   }
 
+  function mixHex(a, b, k) {                     // two #rrggbb colours mixed, k of the way to b (stubble: hair into skin)
+    const c = (h, i) => parseInt(String(h).slice(1 + 2 * i, 3 + 2 * i), 16) || 0;
+    return "#" + [0, 1, 2].map((i) => Math.round(c(a, i) * (1 - k) + c(b, i) * k).toString(16).padStart(2, "0")).join("");
+  }
+
   function baller(look, face, kit, gear) {
-    const [hair, skin, hc, shades, number] = look, g = gear || {};
-    const sk = ART.skins[skin] || ART.skins[2], num = String(number);
+    const [hair, skin, hc, shades, number, beard] = look, g = gear || {};
+    const sk = Array.isArray(skin) ? skin : ART.skins[skin] || ART.skins[2], num = String(number);   // a tone, or a Shop skin's colours
     const hr = typeof hc === "string" && hc.charAt(0) === "#" ? hc : ART.hair[hc] || ART.hair[0];
+    const bd = BEARD.has(beard) ? beard : "";
     const style = "width:" + ART.size[0] + "em;height:" + ART.size[1] + "em;--sk:" + sk[0] + ";--skd:" + sk[1] +
-      ";--hr:" + hr + ";--j:" + kit[0] + ";--jd:" + kit[1] + ";--jt:" + kit[2] + ";--sh:" + kit[3] +
-      ";--she:" + kit[4] + ";--hb:" + (kit[5] || "#ffffff") + (g.chain ? ";--ch:" + g.chain : "") + (g.wrist ? ";--wb:" + g.wrist : "");
+      ";--hr:" + hr + (bd ? ";--bd:" + mixHex(hr, sk[0], 0.55) : "") + ";--j:" + kit[0] + ";--jd:" + kit[1] + ";--jt:" + kit[2] + ";--sh:" + kit[3] +
+      ";--she:" + kit[4] + ";--hb:" + (kit[5] || "#ffffff") + (g.chain ? ";--ch:" + g.chain : "") + (g.wrist ? ";--wb:" + g.wrist : "") +
+      (g.hat && !g.hatHair && g.brim >= 0 ? ";--brim:" + g.brim : "");   // under the hat: the hair below its last row
     const digits = [...num].map((ch, i) => '<i class="tc-n tc-n' + (num.length === 2 ? i + 1 : 0) + " tc-d" + esc(ch) + '"></i>').join("");
     const f = ART.faces.includes(face) ? face : "ready";
     const fx = (g.fx ? " m-fx m-fx-" + g.fx : "") + (g.shfx ? " m-shfx m-shfx-" + g.shfx : "") + (g.aura ? " m-aura m-aura-" + g.aura : "") +
       (g.hat && !g.hatHair ? " m-hat" : "");
     const L = (cls, art) => '<i class="' + cls + (art ? " " + esc(art) : "") + '"></i>';     // a layer, and the piece it draws
-    return '<span class="tc-px tc-bl tc-h-' + esc(hair) + " tc-m-" + f + esc(fx) + '" style="' + esc(style) + '" aria-hidden="true">' +
+    return '<span class="tc-px tc-bl tc-h-' + esc(hair) + " tc-m-" + f + (bd ? " tc-b-" + bd : "") + esc(fx) + '" style="' + esc(style) + '" aria-hidden="true">' +
       (g.back ? L("tc-lb", g.back) : "") + '<i class="tc-l0"></i>' + (g.pattern ? L("tc-l7", g.pattern) : "") + (g.feet ? L("tc-lf", g.feet) : "") +
-      '<i class="tc-l1"></i><i class="tc-l2"></i>' + (shades ? '<i class="tc-l3"></i>' : "") + (g.face ? L("tc-l9", g.face) : "") +
+      '<i class="tc-l1"></i><i class="tc-l2"></i>' + (bd ? '<i class="tc-lw"></i>' : "") + (shades ? '<i class="tc-l3"></i>' : "") + (g.face ? L("tc-l9", g.face) : "") +
       (g.band ? '<i class="tc-l4"></i>' : "") + (g.hat ? L("tc-l8", g.hat) : "") + (g.chain ? L("tc-l5", g.chainArt) : "") +
       (g.wrist ? '<i class="tc-l6"></i>' : "") + digits + (g.sparkle ? L("tc-lx", g.sparkle) : "") + (g.pet ? L("tc-lp", g.pet) : "") + "</span>";
   }
@@ -199,14 +216,18 @@
     return g.hat ? (g.hatHair ? Math.min(hair, g.hatTop) : g.hatTop) : hair;
   }
 
-  function face(t, mood) {                       // the player's head and shoulders, for lists
-    const [look, kit, gear] = dressed(t), top = Math.max(0, topOf(look, gear) - 1);
+  function headOf(look, kit, gear, mood) {       // a player's head and shoulders
+    const top = Math.max(0, topOf(look, gear) - 1);
     return '<span class="m-face" aria-hidden="true">' + baller(look, mood || "ready", kit, gear).replace('style="', 'style="top:-' + top + "em;") + "</span>";
   }
+  function face(t, mood) {                       // a team's player's head and shoulders, for lists
+    const [look, kit, gear] = dressed(t);
+    return headOf(look, kit, gear, mood);
+  }
 
-  function courtLooks(t) {                       // the court's two players: the first with the hair, colour and shades its team has on
+  function courtLooks(t) {                       // the court's two players: the first with the skin, hair, colour, shades and beard its team has on
     const looks = ((app().looks || {})[String(t)] || []).map((l) => l.slice());
-    if (looks[0] && wearing(t)) { const l = dressed(t)[0]; looks[0][0] = l[0]; looks[0][2] = l[2]; looks[0][3] = l[3]; }
+    if (looks[0] && wearing(t)) { const l = dressed(t)[0]; [0, 1, 2, 3, 5].forEach((i) => { looks[0][i] = l[i]; }); }
     return looks;
   }
 
@@ -552,20 +573,29 @@
   const ITEMS = new Map(SHOP.items.map((it) => [it.id, it]));
   const item = (id) => (typeof id === "string" && ITEMS.get(id)) || null;
   const BASE = { kit: "Team colours", shoes: "Team pair", hat: "No hat", face: "Bare face", back: "Nothing on", pet: "No pet",
-                 hair: "Your own", dye: "Natural", aura: "No aura" };
+                 skin: "Your own tone", hair: "Your own", dye: "Natural", aura: "No aura" };
   const RARE = { common: "Common", rare: "Rare", epic: "Epic", legendary: "Legendary", mythic: "Mythic" };
   const ACH = new Map((SHOP.achievements || []).map(([id, nm, desc, xp, kind]) => [id, { id, name: nm, desc, xp, kind }]));
   const wKey = (t) => "shop." + (S.snap.season || "") + "." + t;
 
-  function wardrobe(t) {                         // what a team owns and wears on this phone (no accounts): { own, on: {slot: id}, num }
+  function ownedOn(on, own) {                    // what's worn, kept to items owned and in their own slots
+    const out = {};
+    if (on && typeof on === "object") {
+      for (const [slot, id] of Object.entries(on)) { const it = item(id); if (it && it.slot === slot && own.includes(id)) out[slot] = id; }
+    }
+    return out;
+  }
+
+  function wardrobe(t) {                         // what a team owns and wears on this phone (no accounts): { own, on: {slot: id}, body, fits }
     if (S.ward && S.ward.t === t && S.ward.season === S.snap.season) return S.ward.w;
     const raw = store.get(wKey(t), null) || {};
-    const own = (Array.isArray(raw.own) ? raw.own : []).filter((id, i, a) => item(id) && a.indexOf(id) === i);
-    const on = {};
-    if (raw.on && typeof raw.on === "object") {
-      for (const [slot, id] of Object.entries(raw.on)) { const it = item(id); if (it && it.slot === slot && own.includes(id)) on[slot] = id; }
-    }
-    const w = { own, on, num: /^\d{1,2}$/.test(String(raw.num)) ? String(raw.num) : null };
+    const own = (Array.isArray(raw.own) ? raw.own : []).filter((id, i, a) => item(id) && a.indexOf(id) === i);   // (items no longer sold drop out: their coins come back)
+    const body = bodyFrom(raw.body) || (/^\d{1,2}$/.test(String(raw.num)) ? { num: String(raw.num) } : null);   // (before the Locker the number was alone)
+    const fits = Array.from({ length: NFITS }, (_, i) => {
+      const f = Array.isArray(raw.fits) ? raw.fits[i] : null;
+      return f && typeof f === "object" ? { on: ownedOn(f.on, own), body: bodyFrom(f.body) } : null;
+    });
+    const w = { own, on: ownedOn(raw.on, own), body, fits };
     S.ward = { t, season: S.snap.season, w };
     return w;
   }
@@ -580,15 +610,15 @@
   const earnedOf = (t) => (app().coins || {})[String(t)] || { total: 0, weeks: [] };
   const spentOf = (w) => w.own.reduce((n, id) => n + (item(id) ? item(id).price : 0), 0);
 
-  function closet(t) {                           // what the Shop works from: { own, on, num, left, earned, spent, level } (null: not yours)
+  function closet(t) {                           // what the Shop and the Locker work from: { own, on, body, fits, left, earned, spent, level } (null: not yours)
     if (API) {
       const a = S.acct;
-      return a && a.team === t ? { own: a.own || [], on: a.on || {}, num: a.num || null, left: a.wallet, earned: a.coins.earned,
-                                   spent: a.coins.spent, level: a.level } : null;
+      return a && a.team === t ? { own: a.own || [], on: a.on || {}, body: a.body || null, fits: a.fits || [], left: a.wallet,
+                                   earned: a.coins.earned, spent: a.coins.spent, level: a.level } : null;
     }
     if (t === null) return null;
     const w = wardrobe(t), e = earnedOf(t), spent = spentOf(w);
-    return { own: w.own, on: w.on, num: w.num, left: Math.max(0, e.total - spent), earned: e.total, spent, level: null };
+    return { own: w.own, on: w.on, body: w.body, fits: w.fits, left: Math.max(0, e.total - spent), earned: e.total, spent, level: null };
   }
   const coinsLeft = (t) => { const c = closet(t); return c ? c.left : 0; };
   const coin = (px, spin, id) => '<span class="tc-px m-coin' + (spin ? " m-spin" : "") + '"' + (id ? ' id="' + id + '"' : "") +
@@ -642,7 +672,7 @@
     if (it) on[it.slot] = it.id;
     let bar;
     if (!it) bar = '<p class="m-try-tip">Tap anything below to try it on. What you buy shows on your player all over the app' +
-      (API ? ", for everyone." : " (on the court: hair and shades).") + "</p>";
+      (API ? ", for everyone." : " (on the court: hair and shades).") + ' Skin tone, hair, beard and number are free in the <button class="m-link" type="button" data-act="dress">Locker</button>.</p>';
     else {
       const lock = lockOf(it, c);
       const price = "<span><b>" + esc(it.name) + "</b>" + rarity(it) + (it.price && !lock ? coin(1.5) + " " + n0(it.price) : "") + "</span>";
@@ -653,19 +683,12 @@
       } else bar = '<div class="m-try">' + price + '<button class="m-btn" type="button" disabled>Need ' + n0(it.price - c.left) + " more</button></div>";
     }
     return '<div class="tc-head"><span>' + esc(name(t)) + "</span><span>" + (it ? "Trying on" : "Your player") + "</span></div>" +
-      '<div class="m-stage"><div class="m-me">' + player(t, it ? "wow" : "happy", { on, num: c.num }) + "</div></div>" + bar + numberPicker(t, c);
-  }
-
-  function numberPicker(t, c) {
-    if (!c.own.includes("gear.number")) return "";
-    const n = c.num === null ? String(baseLook(t, 0)[4]) : c.num;
-    return '<div class="m-num-pick"><span>Your number</span><button class="m-chip" type="button" data-num="-1" aria-label="Number down">−</button>' +
-      '<span class="m-led" aria-live="polite">' + esc(n) + '</span><button class="m-chip" type="button" data-num="1" aria-label="Number up">+</button></div>';
+      '<div class="m-stage"><div class="m-me">' + player(t, it ? "wow" : "happy", { on, body: c.body }) + "</div></div>" + bar;
   }
 
   function itemCards(t, c, cat, list) {          // a section's items (or a drop's), each on your player
     const out = [];
-    const art = (on) => '<span class="m-item-art">' + player(t, "ready", { on, num: c.num }) + "</span>";
+    const art = (on) => '<span class="m-item-art">' + player(t, "ready", { on, body: c.body }) + "</span>";
     if (!list && BASE[cat]) {                    // back to the team's own
       const on = Object.assign({}, c.on);
       delete on[cat];
@@ -716,16 +739,28 @@
         : "Coins come with the morning update and are the same for everyone. What you buy is saved on this phone.") + "</p>";
   }
 
-  function setOutfit(t, on, num) {               // what your player wears: on this phone, or in your account (everyone sees it)
-    if (!API) { const w = wardrobe(t); w.on = on; w.num = num; saveWardrobe(t, w); return; }
-    S.acct.on = on;
-    S.acct.num = num;
+  function setLook(next) {                       // what your player wears and who it is: on this phone, or in your account (everyone sees it)
+    const t = S.team;
+    if (!API) { const w = wardrobe(t); w.on = next.on; w.body = next.body; saveWardrobe(t, w); return; }
+    S.acct.on = next.on;
+    S.acct.body = next.body;
+    S.acct.num = (next.body || {}).num || null;
     looksFromMe();
     dirtyOthers();
-    clearTimeout(S.wearTimer);                   // a burst of taps (the number picker) goes as one
-    S.wearTimer = setTimeout(() => api("/api/wear", { on: S.acct.on, num: S.acct.num }).then(gotMe)
-      .catch((e) => { toast("Your outfit didn't save: " + e.message); refreshAccount(); }), 400);
+    paintAcct();
+    clearTimeout(S.wearTimer);                   // a burst of taps goes as one
+    S.wearing = true;
+    S.wearTimer = setTimeout(flushWear, 400);
   }
+  function flushWear() {                         // what's waiting to be saved, now (before a purchase or a saved outfit)
+    clearTimeout(S.wearTimer);
+    if (!S.wearing || !S.acct) return Promise.resolve();
+    S.wearing = false;
+    return api("/api/wear", { on: S.acct.on, body: S.acct.body })
+      .then((me) => { if (S.wearing && S.acct) Object.assign(me, { on: S.acct.on, body: S.acct.body, num: S.acct.num }); gotMe(me); })   // newer taps win
+      .catch((e) => { toast("Your look didn't save: " + e.message); refreshAccount(); });
+  }
+  const setOutfit = (t, on) => setLook({ on, body: (closet(t) || {}).body || null });   // the Shop changes only what's worn
 
   function tapItem(id) {                         // not yours yet: try it on; yours: wear it (gear comes off with another tap)
     const t = S.team, it = item(id), c = t === null ? null : closet(t);
@@ -734,8 +769,8 @@
     if (c.own.includes(id)) {
       S.tryOn = null;
       const on = Object.assign({}, c.on);
-      if (on[it.slot] !== id) { on[it.slot] = id; sfx("equip"); setOutfit(t, on, c.num); }
-      else if (it.cat === "gear") { delete on[it.slot]; sfx("unequip"); setOutfit(t, on, c.num); }
+      if (on[it.slot] !== id) { on[it.slot] = id; sfx("equip"); setOutfit(t, on); }
+      else if (it.cat === "gear") { delete on[it.slot]; sfx("unequip"); setOutfit(t, on); }
     } else { S.tryOn = S.tryOn === id ? null : id; sfx(S.tryOn ? "equip" : "unequip"); }
     renderShop();
   }
@@ -745,16 +780,7 @@
     if (!c) return;
     S.tryOn = null;
     S.confirm = null;
-    if (c.on[slot]) { const on = Object.assign({}, c.on); delete on[slot]; setOutfit(t, on, c.num); sfx("unequip"); }
-    renderShop();
-  }
-
-  function bumpNumber(d) {
-    const t = S.team, c = t === null ? null : closet(t);
-    if (!c || !c.own.includes("gear.number")) return;
-    const cur = +(c.num === null ? baseLook(t, 0)[4] : c.num) || 0;
-    setOutfit(t, Object.assign({}, c.on, { number: "gear.number" }), String((((cur + d) % 100) + 100) % 100));
-    sfx("tick", { up: d > 0 });
+    if (c.on[slot]) { const on = Object.assign({}, c.on); delete on[slot]; setOutfit(t, on); sfx("unequip"); }
     renderShop();
   }
 
@@ -787,7 +813,8 @@
       return;
     }
     btn.disabled = true;
-    api("/api/buy", { item: it.id }).then((me) => { S.acct = me; looksFromMe(); dirtyOthers(); done(); gotMe(me); })   // the purchase first, then what it earned
+    flushWear().then(() => api("/api/buy", { item: it.id }))   // anything still being saved first, so the purchase goes over it
+      .then((me) => { S.acct = me; looksFromMe(); dirtyOthers(); done(); gotMe(me); })   // the purchase first, then what it earned
       .catch((e) => { toast("That didn't go through: " + e.message); renderShop(); });
   }
 
@@ -1078,9 +1105,10 @@
   }
 
   // ------------------------------------------------------------------------------------------ accounts
-  // Your account is your ESPN account's (discord-bot/src/accounts.js): to sign in you enter your team's code from the
-  // commissioner (or, without one, set your team's ESPN abbreviation to a code for a minute). It keeps your level,
-  // coins and closet from season to season; everyone sees your outfit.
+  // Your account is your own on this service (discord-bot/src/accounts.js): a username and a password, connected once
+  // to your ESPN team with its code from the commissioner (or, without one, by setting your team's ESPN abbreviation
+  // to a code for a minute). It keeps your level, coins, closet and player from season to season; everyone sees your
+  // player. Signed in and connected, your profile is the Locker tab.
   async function api(path, body) {
     const headers = {}, tok = store.get("session", null);
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -1100,6 +1128,7 @@
     store.set("session", null);
     S.acct = null;
     S.codes = null;
+    closeDress();
     paintAcct();
     if (S.tab === "shop") renderShop(); else S.dirty.shop = true;
   }
@@ -1107,7 +1136,7 @@
   function looksFromMe() {                       // your outfit, as everyone's phones will show it
     const a = S.acct;
     if (!a || a.team === null) return;
-    S.looks = Object.assign({}, S.looks, { [a.team]: { on: a.on, num: a.num, tag: a.tag, lvl: a.level } });
+    S.looks = Object.assign({}, S.looks, { [a.team]: { on: a.on, body: a.body, num: a.num, tag: a.tag, lvl: a.level } });
   }
 
   function gotMe(me) {                           // a fresh account from the server
@@ -1122,7 +1151,18 @@
     paintAcct();
     celebrate();
     if (me.commissioner && !S.codes) loadCodes();   // the commissioner's list of teams and their codes
+    repaintAcct();
+    if (S.dx) paintDress();                      // (Dress up keeps what it shows; the wallet and the closet move)
+  }
+
+  function repaintAcct() {                       // the sign-in overlay and the Locker, wherever they're showing
     if (!$("#acct").hidden) renderAcct();
+    if (S.tab === "locker" && !S.dx) renderLocker(); else S.dirty.locker = true;
+  }
+
+  function goAccount() {                         // the account button: the Locker once you're in, else signing in
+    if (API && S.acct && S.acct.linked) { if (!$("#sheet").hidden) closeMenu(); show("locker", true); return; }
+    openAcct();
   }
 
   async function refreshAccount() {              // the outfits everyone wears, and your account if you're signed in
@@ -1142,7 +1182,7 @@
     const a = S.acct;
     b.innerHTML = a && a.team !== null ? face(a.team) + '<span class="m-acct-lv">' + a.level + "</span>" :
       '<span class="m-acct-in">' + (a ? "Connect" : "Sign in") + "</span>";
-    b.setAttribute("aria-label", a ? "Your account: " + a.tag + ", level " + a.level : "Sign in");
+    b.setAttribute("aria-label", a ? (a.linked ? "Your Locker: " : "Your account: ") + a.tag + ", level " + a.level : "Sign in");
   }
 
   function openAcct() {
@@ -1169,11 +1209,15 @@
     return true;
   }
 
-  function renderAcct() {                        // signed out: sign in; signed in: connect the ESPN team, then the profile
+  function renderAcct() {                        // signed out: sign in; signed in: connect the ESPN team (then it's the Locker)
     const a = S.acct;
+    if (a && a.linked) {
+      if (!$("#acct").hidden) { closeAcct(); show("locker", true); }
+      return;
+    }
     $("#acct-title").textContent = !a ? (S.auth && S.auth.mode === "up" ? "Create an account" : S.auth && S.auth.mode === "forgot" ? "Forgot password" : "Sign in")
-      : a.linked ? "Your account" : "Connect your ESPN team";
-    $("#acct-body").innerHTML = '<div class="m-show-body">' + (!a ? authForms() : a.linked ? profile() : connectEspn()) + "</div>";
+      : "Connect your ESPN team";
+    $("#acct-body").innerHTML = '<div class="m-show-body">' + (!a ? authForms() : connectEspn()) + "</div>";
   }
 
   // ---- your account on this service: a username and a password (the phone stretches the password; it never leaves it)
@@ -1304,13 +1348,15 @@
       (L.msg ? '<p class="m-login-msg' + (L.bad ? " m-bad" : "") + '" role="status">' + esc(L.msg) + "</p>" : "");
   }
 
-  function connected(me) {                       // the account now plays as its ESPN team
+  function connected(me) {                       // the account now plays as its ESPN team: to the Locker, to make its player
     S.login = null;
+    S.making = !me.body && me.team !== null;     // its player comes first; the level-up show after it
     gotMe(me);
     S.welcome = true;                            // (after gotMe, which may draw the page once already)
     sfx("whistle");
     rerenderAll();
     renderAcct();
+    if (!me.body && me.team !== null) { store.set("made." + me.id, true); setTimeout(() => openDress("create"), 600); }
   }
 
   async function linkWithCode() {
@@ -1363,45 +1409,9 @@
   }
 
   function wearsIt(t, id, small) {               // your player with one item on (a reward, an achievement's prize)
-    const it = item(id), on = Object.assign({}, (S.acct || {}).on || {});
+    const w = wearing(t) || {}, it = item(id), on = Object.assign({}, w.on || {});
     if (it) on[it.slot] = id;
-    return '<span class="m-mini' + (small ? " m-mini-s" : "") + '">' + player(t, "happy", { on, num: (S.acct || {}).num }) + "</span>";
-  }
-
-  function profile() {
-    const a = S.acct, t = a.team;
-    const welcome = S.welcome ? '<div class="m-banner m-welcome"><span>Connected to ' + esc(t !== null ? name(t) : "your team") + "! Level " + a.level + " to start with" +
-      (Object.keys(a.ach).length ? " and " + Object.keys(a.ach).length + " achievements already" : "") + ".</span></div>" : "";
-    S.welcome = false;
-    const head = '<div class="m-prof">' + (t !== null ? '<div class="m-stage m-prof-stage"><div class="m-me">' + player(t, "happy") + "</div></div>" : "") +
-      '<div class="m-prof-id"><div class="m-badge" aria-label="Level ' + a.level + '"><small>LV</small>' + a.level + '</div><div class="m-prof-nm">' +
-      (S.editTag ? '<form class="m-tag-form" data-form="tag"><input id="tag-in" maxlength="20" value="' + esc(a.tag) + '" aria-label="Gamer tag" autocomplete="off">' +
-        '<button class="m-chip" type="submit">Save</button></form>' : '<b>' + esc(a.tag) + '</b><button class="m-chip m-tag-edit" type="button" data-act="tag-edit" aria-label="Change your gamer tag">Edit</button>') +
-      "<small>" + esc(a.title) + (t !== null ? " · " + esc(name(t)) : " · no team this season") + "</small></div></div>" +
-      xpBar(a) + '<div class="m-xp-n"><span>' + n0(a.xp) + " XP</span><span>" + n0(a.xpTo - a.xp) + " to level " + (a.level + 1) + "</span></div></div>";
-    const next = a.next && item(a.next[1]) ? '<div class="m-next">' + (t !== null ? wearsIt(t, a.next[1]) : "") + '<div><span class="m-lbl">Level ' + a.next[0] +
-      " reward</span><b>" + esc(item(a.next[1]).name) + "</b>" + rarity(item(a.next[1])) + "</div></div>" : "";
-    const track = '<div class="m-h"><span>Rewards on the way up</span><b>Free</b></div><ol class="m-track">' + (SHOP.rewards || []).map(([lvl, id]) => {
-      const it = item(id), got = a.level >= lvl;
-      return '<li class="' + (got ? "m-got" : "") + '">' + (t !== null ? wearsIt(t, id, true) : "") + "<b>Lv " + lvl + "</b><small>" + esc(it ? it.name : id) + "</small></li>";
-    }).join("") + "</ol>";
-    const achs = (SHOP.achievements || []).map(([id, nm, desc, xp]) => {
-      const when = a.ach[id], n = id === "champion" && a.titles > 1 ? " ×" + a.titles : "";
-      return '<li class="' + (when ? "m-got" : "") + '"><b>' + esc(nm + n) + "</b><small>" + esc(desc) + "</small><span>" + (when ? "✓ " : "") + "+" + n0(xp) + " XP</span></li>";
-    }).join("");
-    const done = Object.keys(a.ach).length;
-    const codes = a.commissioner ? '<div class="m-h"><span>Team sign-in codes</span><b>Commissioner</b></div>' + codesPanel() : "";
-    const seasons = a.seasons.map((x) => "<li><span>" + esc(x.season) + "</span><span>" + esc(x.name || "") + "<small>" + esc([x.record, x.over && x.rank ? "finished #" + x.rank : "in progress"].filter(Boolean).join(" · ")) +
-      "</small></span><b>+" + n0(x.coins) + "</b></li>").join("");
-    return welcome + head + next + track +
-      '<div class="m-h"><span>Achievements</span><b>' + done + " of " + (SHOP.achievements || []).length + '</b></div><ul class="m-achs">' + achs + "</ul>" +
-      '<div class="m-h"><span>Seasons</span><b>Coins earned</b></div><ul class="m-seasons">' + seasons + "</ul>" +
-      '<p class="m-note">XP is every coin your team earns, plus achievements. Each level pays ' + SHOP.levels.coins + " coins × the level; better grades unlock in the Shop as you climb.</p>" +
-      codes + '<div class="m-h"><span>Account</span></div><p class="m-small">Signed in as <b>' + esc(a.user || "") + "</b>" +
-      (a.since ? ", since " + esc(md(a.since)) + " " + esc(a.since.slice(0, 4)) : "") + ". Connected to your ESPN team" + (t !== null ? ", " + esc(name(t)) : "") +
-      ". Wardrobe, coins and level are kept on the server.</p>" +
-      '<div class="m-row-btns"><button class="m-btn" type="button" data-act="to-shop2">Shop</button><button class="m-btn" type="button" data-act="signout">Sign out</button>' +
-      '<button class="m-btn" type="button" data-act="signout-all">Sign out everywhere</button></div>';
+    return '<span class="m-mini' + (small ? " m-mini-s" : "") + '">' + player(t, "happy", { on, body: w.body || null, num: w.num }) + "</span>";
   }
 
   function codesPanel() {                        // the commissioner's: which teams have a code, a new one for any
@@ -1416,12 +1426,12 @@
         '<button class="m-chip" type="button" data-newcode="' + t.id + '">' + (S.codeSure === t.id ? "Replace it?" : t.at ? "New code" : "Make code") + "</button></li>").join("") + "</ul>";
   }
 
-  function loadCodes() { api("/api/admin/codes").then((r) => { S.codes = r.teams; if (!$("#acct").hidden) renderAcct(); }).catch(() => {}); }
+  function loadCodes() { api("/api/admin/codes").then((r) => { S.codes = r.teams; repaintAcct(); }).catch(() => {}); }
 
   async function newCode(team) {
     if (S.codeBusy || !S.codes) return;          // one at a time (a double tap mustn't make two), once the list is in
     const had = S.codes.find((t) => t.id === team && t.at);
-    if (had && S.codeSure !== team) { S.codeSure = team; renderAcct(); sfx("confirm"); return; }   // two taps to replace one
+    if (had && S.codeSure !== team) { S.codeSure = team; repaintAcct(); sfx("confirm"); return; }   // two taps to replace one
     S.codeSure = null;
     S.codeBusy = true;
     try {
@@ -1431,7 +1441,7 @@
       loadCodes();
     } catch (e) { toast(e.message); }
     S.codeBusy = false;
-    renderAcct();
+    repaintAcct();
   }
 
   function shareCode(copyOnly) {
@@ -1445,9 +1455,9 @@
 
   async function saveTag() {
     const v = ($("#tag-in") || {}).value || "";
-    try { gotMe(await api("/api/tag", { tag: v })); S.editTag = false; sfx("confirm"); toast("Gamer tag saved"); }
-    catch (e) { toast(e.message); sfx("nope"); }
-    renderAcct();
+    try { S.editTag = false; gotMe(await api("/api/tag", { tag: v })); sfx("confirm"); toast("Gamer tag saved"); }
+    catch (e) { S.editTag = true; toast(e.message); sfx("nope"); }
+    repaintAcct();
   }
 
   // ---- what's new: a level-up screen, achievement toasts (once per phone)
@@ -1456,6 +1466,7 @@
     if (!a || !a.id) return;
     const key = "seen.acct." + a.id, seen = store.get(key, null);
     const ach = Object.keys(a.ach);
+    if (seen && (S.dx || S.making || S.hold)) return;   // dressing (or about to make a player): when Dress up closes
     store.set(key, { level: a.level, ach });
     if (!seen) return;                           // a first look (just signed in): the welcome says it all
     const fresh = ach.filter((x) => !seen.ach.includes(x));
@@ -1477,8 +1488,427 @@
       '<div class="m-act" style="--d:.5s"><p class="m-rc-plus">+' + n0(coins) + " coins</p></div>" +
       got.map(([lvl, id], i) => '<div class="m-act m-lvl-r" style="--d:' + (0.9 + i * 0.4).toFixed(1) + 's">' + (a.team !== null ? wearsIt(a.team, id) : "") +
         "<b>" + esc(item(id) ? item(id).name : id) + '</b><small>Level ' + lvl + " reward, in your closet</small></div>").join("") +
-      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" data-act="to-shop">Try it on</button></div></div>');
+      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" ' + (got.length && item(got[0][1]) ? 'data-act="to-dress" data-cat="' +
+        esc(item(got[0][1]).cat) + '"' : 'data-act="to-shop"') + ">" + (got.length ? "Try it on" : "To the Shop") + "</button></div></div>");
     sfx("levelup", { group: "show" });
+  }
+
+  // ------------------------------------------------------------------------------------------ Locker
+  // Your player, your way: a locker room. The mirror opens Dress up, your locker keeps outfits (fits), the shelf has
+  // your trophies; under it your level, the rewards on the way up, achievements, seasons and your account. Who the
+  // player is (a body: skin tone, hairstyle, natural hair colour, beard, number) is free; what it wears is what you
+  // own (things you don't own yet can be tried on, with their price). Dress up works like a doll maker: a part on the
+  // left, its choices beside it, and the player on a pedestal wears each one as it's tapped; undo, shuffle, and save
+  // the outfit into one of the locker's slots. A newly connected account makes its player there first.
+  const BODY = SHOP.body || { skins: [], hair: [], hc: [], beards: [] };
+  const BEARD = new Set(BODY.beards.map((b) => b[0]).filter(Boolean));
+  const NFITS = SHOP.fits || 6;
+  const DCATS = [["skin", "Skin"], ["hair", "Hair"], ["dye", "Colour"], ["beard", "Beard"], ["num", "Number"], ["kit", "Jersey"],
+                 ["shoes", "Shoes"], ["hat", "Hat"], ["face", "Face"], ["back", "Back"], ["pet", "Pet"], ["gear", "Gear"], ["aura", "Aura"]];
+  const MAKE = ["skin", "hair", "dye", "beard", "num"];          // creating a player: who it is, not what it wears
+  const HEADS = new Set(["skin", "hair", "dye", "beard", "hat", "face"]);   // choices shown as the head
+  const OVER = { skin: "skin", hair: "hair", dye: "dye" };       // the Shop's slot that goes over the body's choice
+  const catName = (k) => (DCATS.find((d) => d[0] === k) || [k, k])[1];
+
+  function glyph(name, px) {                     // one of ART.glyphs in the text colour (mobile.glyph)
+    const rows = (ART.glyphs || {})[name];
+    if (!rows) return "";
+    const sh = [];
+    rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] === "#") sh.push((x + 1) + "em " + (y + 1) + "em currentColor"); });
+    return '<span class="tc-px m-glyph" style="font-size:' + (px || 2) + "px;width:" + rows[0].length + "em;height:" + rows.length +
+      'em" aria-hidden="true"><i style="box-shadow:' + sh.join(",") + '"></i></span>';
+  }
+
+  function bodyFrom(b) {                         // a body as the Locker offers it (anything else is dropped); null: none
+    if (!b || typeof b !== "object") return null;
+    const out = {};
+    if (BODY.skins.includes(b.skin)) out.skin = b.skin;
+    if (BODY.hair.some((h) => h[0] === b.hair)) out.hair = b.hair;
+    if (BODY.hc.some((h) => h[0] === b.hc)) out.hc = b.hc;
+    if (b.beard === "" || BEARD.has(b.beard)) out.beard = b.beard;
+    if (/^\d{1,2}$/.test(String(b.num))) out.num = String(b.num);
+    return out;
+  }
+  function baseBody(t) {                         // the team's own look, as a body
+    const l = baseLook(t, 0);
+    return { skin: l[1], hair: l[0], hc: l[2], beard: "", num: String(l[4]) };
+  }
+  const fullBody = (t, b) => Object.assign(baseBody(t), b || {});
+  const copyLook = (x) => ({ on: Object.assign({}, (x && x.on) || {}), body: x && x.body ? Object.assign({}, x.body) : null });
+  function lookKey(x) {                          // a look as text, to tell when two are the same
+    const k = (o) => JSON.stringify(Object.keys(o || {}).sort().map((n) => [n, o[n]]));
+    return k(x && x.on) + "|" + k(x && x.body);
+  }
+
+  // ---- the tab
+  function renderLocker() {
+    const el = $("#panel-locker"), t = S.team, a = API ? S.acct : null;
+    if (API && !a) { el.innerHTML = lockerShut("Sign in to make your player your own: skin tone, hair, beard and number, then dress it in what your team earns. The whole league sees it.", "signin", "Sign in"); return; }
+    if (API && !a.linked) { el.innerHTML = lockerShut("Connect your account to your ESPN team, then make its player your own.", "account", "Connect your team"); return; }
+    const c = t === null ? null : closet(t);
+    if (!c) { el.innerHTML = lockerShut("The Locker is for teams: pick yours and make its player your own.", null, "Pick your team"); return; }
+    const welcome = S.welcome && a ? '<div class="m-banner m-welcome"><span>Connected to ' + esc(name(t)) + "! Level " + a.level + " to start with" +
+      (Object.keys(a.ach).length ? " and " + Object.keys(a.ach).length + " achievements already" : "") + ".</span></div>" : "";
+    S.welcome = false;
+    const make = c.body ? "" : '<div class="m-banner m-make"><span>This is still ' + esc(name(t)) + "'s stock player. Make it yours: skin tone, hair, beard and number, free.</span>" +
+      '<button class="m-btn m-btn-hi" type="button" data-act="create">Create</button></div>';
+    el.innerHTML = welcome + make + lockerScene(t, c, a) + (a ? idCard(t, a) : "") +
+      '<div class="m-row-btns m-lr-btns"><button class="m-btn m-btn-hi" type="button" data-act="dress">' + glyph("hair", 2) + "Dress up</button>" +
+      '<button class="m-btn" type="button" data-act="to-shop2">' + "Shop</button></div>" + fitsView(t, c) + (a ? lockerProfile(t, a) :
+      '<p class="m-note">Your player and outfits are saved on this phone.</p>');
+    stillHopping();
+  }
+
+  function lockerShut(msg, act, label) {         // the locker room with the lights off: what to do first
+    return '<div class="m-lr m-lr-shut" aria-hidden="true"><div class="m-lr-lockers"><i></i><i></i><i></i><i></i></div><div class="m-lr-bench"></div></div>' +
+      '<div class="m-empty"><p>' + esc(msg) + '</p><button class="m-btn m-btn-hi" type="button" ' + (act ? 'data-act="' + act + '"' : 'data-menu="pick"') + ">" + esc(label) + "</button></div>";
+  }
+
+  function lockerScene(t, c, a) {
+    const kit = baseKit(t), saved = (c.fits || []).filter(Boolean).length;
+    const done = a ? Object.keys(a.ach).length : 0, all = (SHOP.achievements || []).length, cups = a ? Math.min(3, Math.ceil((3 * done) / Math.max(1, all))) : 0;
+    return '<div class="m-lr" style="--lj:' + esc(kit[0]) + ";--ljd:" + esc(kit[1]) + ";--ljt:" + esc(kit[2]) + '">' +
+      '<button class="m-lr-mirror" type="button" data-act="dress" aria-label="The mirror: dress up your player">' +
+      '<span class="m-lr-glass">' + face(t, "happy") + '</span><span class="m-lr-sign">Dress up</span></button>' +
+      '<div class="m-lr-lockers"><i></i><button class="m-lr-mine" type="button" data-act="fits" aria-label="' + esc("Your locker: " + saved + " of " + NFITS + " outfits saved") + '">' +
+      '<span class="m-lr-plate">' + esc(String(dressed(t)[0][4])) + '</span><span class="m-lr-sign">Fits ' + saved + "</span></button><i></i><i></i></div>" +
+      (a ? '<button class="m-lr-shelf" type="button" data-act="trophies" aria-label="' + esc("Trophies: " + done + " of " + all + " achievements") + '">' +
+        '<span class="m-lr-cups">' + [0, 1, 2].map((i) => '<i class="m-cup' + (i < cups ? " m-on" : "") + '"></i>').join("") + '</span><span class="m-lr-sign">' + done + "/" + all + "</span></button>" : "") +
+      '<div class="m-lr-bench" aria-hidden="true"></div>' +
+      '<button class="m-lr-me" type="button" data-act="hop" aria-label="' + esc("Your player, " + (a ? a.tag : name(t))) + '"><span class="m-lr-idle">' + player(t, "happy") + "</span></button></div>";
+  }
+
+  function idCard(t, a) {                        // level, gamer tag, title, XP
+    return '<div class="m-prof"><div class="m-prof-id"><div class="m-badge" aria-label="Level ' + a.level + '"><small>LV</small>' + a.level + '</div><div class="m-prof-nm">' +
+      (S.editTag ? '<form class="m-tag-form" data-form="tag"><input id="tag-in" maxlength="20" value="' + esc(a.tag) + '" aria-label="Gamer tag" autocomplete="off">' +
+        '<button class="m-chip" type="submit">Save</button></form>' : '<b>' + esc(a.tag) + '</b><button class="m-chip m-tag-edit" type="button" data-act="tag-edit" aria-label="Change your gamer tag">Edit</button>') +
+      "<small>" + esc(a.title) + " · " + esc(name(t)) + "</small></div></div>" +
+      xpBar(a) + '<div class="m-xp-n"><span>' + n0(a.xp) + " XP</span><span>" + n0(a.xpTo - a.xp) + " to level " + (a.level + 1) + "</span></div></div>";
+  }
+
+  function fitsView(t, c) {                      // the locker's slots: tap one to wear it
+    const now = lookKey({ on: c.on, body: c.body }), fits = Array.from({ length: NFITS }, (_, i) => (c.fits || [])[i] || null);
+    return '<div class="m-h" id="locker-fits"><span>Your locker</span><b>' + fits.filter(Boolean).length + " of " + NFITS + " saved</b></div>" +
+      '<div class="m-fits">' + fits.map((f, i) => {
+        if (!f) return '<button class="m-fit m-fit-empty" type="button" data-act="dress-save" aria-label="' + esc("Fit " + (i + 1) + ": empty. Save one from Dress up") + '"><b>Fit ' + (i + 1) + "</b><small>Empty</small></button>";
+        const on = lookKey(f) === now;
+        return '<button class="m-fit' + (on ? " m-fit-on" : "") + '" type="button" data-fit="' + i + '" aria-pressed="' + on + '" aria-label="' + esc("Fit " + (i + 1) + (on ? ", wearing it" : ": wear it")) + '">' +
+          '<span class="m-mini">' + player(t, "ready", f) + "</span><b>Fit " + (i + 1) + "</b>" + (on ? '<span class="m-tag m-tag-on">On</span>' : '<span class="m-tag">Wear</span>') + "</button>";
+      }).join("") + "</div>";
+  }
+
+  function lockerProfile(t, a) {                 // the rest of the profile: next reward, the track, achievements, seasons, the account
+    const next = a.next && item(a.next[1]) ? '<div class="m-next">' + wearsIt(t, a.next[1]) + '<div><span class="m-lbl">Level ' + a.next[0] +
+      " reward</span><b>" + esc(item(a.next[1]).name) + "</b>" + rarity(item(a.next[1])) + "</div></div>" : "";
+    const track = '<div class="m-h"><span>Rewards on the way up</span><b>Free</b></div><ol class="m-track">' + (SHOP.rewards || []).map(([lvl, id]) => {
+      const it = item(id), got = a.level >= lvl;
+      return '<li class="' + (got ? "m-got" : "") + '">' + wearsIt(t, id, true) + "<b>Lv " + lvl + "</b><small>" + esc(it ? it.name : id) + "</small></li>";
+    }).join("") + "</ol>";
+    const achs = (SHOP.achievements || []).map(([id, nm, desc, xp]) => {
+      const when = a.ach[id], n = id === "champion" && a.titles > 1 ? " ×" + a.titles : "";
+      return '<li class="' + (when ? "m-got" : "") + '"><b>' + esc(nm + n) + "</b><small>" + esc(desc) + "</small><span>" + (when ? "✓ " : "") + "+" + n0(xp) + " XP</span></li>";
+    }).join("");
+    const done = Object.keys(a.ach).length;
+    const codes = a.commissioner ? '<div class="m-h"><span>Team sign-in codes</span><b>Commissioner</b></div>' + codesPanel() : "";
+    const seasons = a.seasons.map((x) => "<li><span>" + esc(x.season) + "</span><span>" + esc(x.name || "") + "<small>" + esc([x.record, x.over && x.rank ? "finished #" + x.rank : "in progress"].filter(Boolean).join(" · ")) +
+      "</small></span><b>+" + n0(x.coins) + "</b></li>").join("");
+    return next + track +
+      '<div class="m-h" id="locker-achs"><span>Achievements</span><b>' + done + " of " + (SHOP.achievements || []).length + '</b></div><ul class="m-achs">' + achs + "</ul>" +
+      '<div class="m-h"><span>Seasons</span><b>Coins earned</b></div><ul class="m-seasons">' + seasons + "</ul>" +
+      '<p class="m-note">XP is every coin your team earns, plus achievements. Each level pays ' + SHOP.levels.coins + " coins × the level; better grades unlock in the Shop as you climb.</p>" +
+      codes + '<div class="m-h"><span>Account</span></div><p class="m-small">Signed in as <b>' + esc(a.user || "") + "</b>" +
+      (a.since ? ", since " + esc(md(a.since)) + " " + esc(a.since.slice(0, 4)) : "") + ". Connected to your ESPN team, " + esc(name(t)) +
+      ". Your player, wardrobe, coins and level are kept on the server.</p>" +
+      '<div class="m-row-btns"><button class="m-btn" type="button" data-act="signout">Sign out</button>' +
+      '<button class="m-btn" type="button" data-act="signout-all">Sign out everywhere</button></div>';
+  }
+
+  function wearFit(i) {                          // a saved outfit, on (only what's still yours: all of it)
+    const c = S.team === null ? null : closet(S.team), f = c && (c.fits || [])[i];
+    if (!f) return;
+    setLook({ on: ownedOn(f.on, c.own), body: f.body ? Object.assign({}, f.body) : null });
+    sfx("equip");
+    toast("Wearing fit " + (i + 1));
+    renderLocker();
+    hop();
+  }
+
+  function hop() {                               // your player jumps (tap it)
+    const me = $(".m-lr-me");
+    if (!me) return;
+    S.hopAt = Date.now();
+    me.style.animationDelay = "";
+    me.classList.remove("m-hop");
+    void me.offsetWidth;
+    me.classList.add("m-hop");
+  }
+  function stillHopping() {                      // the Locker drawn again mid-jump (the server's answer): the jump carries on
+    const since = Date.now() - (S.hopAt || 0), me = $(".m-lr-me");
+    if (since < 500 && me) { me.style.animationDelay = -since + "ms"; me.classList.add("m-hop"); }
+  }
+
+  function firstVisit() {                        // a player nobody has made yet: straight to "Create your player", once per phone
+    const c = S.team === null ? null : closet(S.team);
+    if (!c || c.body || S.dx) return;
+    const key = "made." + (API ? (S.acct || {}).id : "local." + S.team);
+    if (store.get(key, false)) return;
+    store.set(key, true);
+    setTimeout(() => { if (S.tab === "locker") openDress("create"); }, 450);
+  }
+
+  // ---- Dress up
+  function openDress(mode, cat) {
+    const t = S.team, c = t === null ? null : closet(t);
+    S.making = false;
+    if (!c) { if (API && !(S.acct && S.acct.linked)) goAccount(); return; }
+    const cats = mode === "create" ? MAKE : DCATS.map((d) => d[0]);
+    S.dx = { mode: mode === "create" ? "create" : "dress", cat: cats.includes(cat) ? cat : cats[0], cur: copyLook({ on: c.on, body: c.body }),
+             hist: [], merge: null, tryOn: null, confirm: null, slots: false, sure: null, poof: false };
+    const el = $("#dress");
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    renderDress();
+    $("#dress-card").focus();
+    sfx("sparkle");
+    if (SND) SND.music("shop");
+  }
+
+  function closeDress(ready) {
+    const el = $("#dress");
+    if (el.hidden) return false;
+    clearTimeout(S.dxTimer);
+    el.hidden = true;
+    S.dx = null;
+    document.documentElement.classList.remove("m-lock");
+    if (S.tab === "locker") renderLocker(); else S.dirty.locker = true;
+    if (S.tab === "shop") renderShop();
+    if (ready) { sfx("jingle"); toast("Your player is ready. The whole league sees it."); setTimeout(hop, 150); }
+    else sfx("close");
+    if (SND) SND.music(S.tab === "shop" || S.tab === "locker" ? "shop" : "theme");
+    S.hold = true;                               // what happened while dressing (a level, achievements): once it's saved, after a beat
+    flushWear().then(() => setTimeout(() => { S.hold = false; celebrate(); }, ready ? 900 : 250));
+    return true;
+  }
+
+  function renderDress() {
+    const d = S.dx;
+    if (!d) return;
+    const make = d.mode === "create", cats = make ? MAKE : DCATS.map((x) => x[0]);
+    const ico = (act, g, label, id) => '<button class="m-dx-ico" type="button" data-act="' + act + '" aria-label="' + esc(label) + '"' + (id ? ' id="' + id + '"' : "") + ">" + glyph(g, 3) + "</button>";
+    $("#dress-card").innerHTML = '<div class="m-dx-head">' + ico("dress-done", "done", make ? "Later" : "Done") +
+      '<h2 id="dress-title">' + (make ? "Create your player" : "Dress up") + "</h2>" + ico("dress-undo", "undo", "Undo", "dx-undo") + ico("dress-dice", "dice", "Shuffle") +
+      (make ? "" : ico("dress-save", "save", "Save this outfit to your locker", "dx-save")) + "</div>" +
+      '<div class="m-dx-main"><nav class="m-dx-cats" role="tablist" aria-label="What to change">' + cats.map((k) =>
+        '<button class="m-dx-cat" type="button" role="tab" data-dxcat="' + k + '" aria-selected="' + (d.cat === k) + '">' + glyph(k, 3) + "<span>" + esc(catName(k)) + "</span></button>").join("") +
+      '</nav><div class="m-dx-strip"><button class="m-dx-arrow" type="button" data-act="dx-up" aria-label="Scroll the choices up">' + glyph("up", 2) + "</button>" +
+      '<div class="m-dx-list" id="dx-list"></div><button class="m-dx-arrow" type="button" data-act="dx-down" aria-label="Scroll the choices down">' + glyph("down", 2) + "</button></div>" +
+      '<div class="m-dx-stage" id="dx-stage"></div></div><div class="m-dx-foot" id="dx-foot" aria-live="polite"></div>';
+    paintDress(true);
+  }
+
+  function paintDress(fresh) {                   // the choices, the stage and the label (the list keeps its scroll)
+    const d = S.dx, list = $("#dx-list");
+    if (!d || !list) return;
+    const top = fresh ? 0 : list.scrollTop;
+    $$(".m-dx-cat").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.dxcat === d.cat)));
+    list.setAttribute("role", d.cat === "num" ? "group" : "listbox");
+    list.setAttribute("aria-label", catName(d.cat));
+    list.innerHTML = d.cat === "num" ? numPicker() : dxOptions(d.cat).map(optHtml).join("");
+    list.scrollTop = top;
+    if (fresh) { const on = $('.m-dx-opt[aria-selected="true"]', list); if (on && on.offsetTop > list.clientHeight - 60) list.scrollTop = on.offsetTop - 40; }
+    $("#dx-stage").innerHTML = d.slots ? slotsHtml() : stageHtml();
+    $("#dx-foot").innerHTML = footHtml();
+    const u = $("#dx-undo");
+    if (u) u.disabled = !d.hist.length;
+    const sv = $("#dx-save");
+    if (sv) sv.setAttribute("aria-pressed", String(d.slots));
+    d.poof = false;
+  }
+
+  function dxOptions(cat) {                      // the choices for a part: { key, name, it?, owned, lock, sel, look (the thumbnail), apply (the tap) }
+    const d = S.dx, t = S.team, c = closet(t), cur = d.cur, B = fullBody(t, cur.body), out = [];
+    const next = (fn) => (x) => { const n = copyLook(x); fn(n); return n; };
+    const setBody = (k, v) => next((n) => { n.body = Object.assign({}, n.body || {}, { [k]: v }); if (OVER[cat]) delete n.on[OVER[cat]]; });
+    const body = (key, nm, k, v, sel) => { const f = setBody(k, v); out.push({ key, name: nm, owned: true, lock: "", sel, look: f, apply: f }); };
+    if (cat === "skin") BODY.skins.forEach((i, n) => body("b" + i, "Tone " + (n + 1), "skin", i, !cur.on.skin && B.skin === i));
+    else if (cat === "hair") BODY.hair.forEach(([h, nm]) => body("b" + h, nm, "hair", h, !cur.on.hair && B.hair === h));
+    else if (cat === "dye") BODY.hc.forEach(([i, nm]) => body("b" + i, nm, "hc", i, !cur.on.dye && B.hc === i));
+    else if (cat === "beard") BODY.beards.forEach(([b, nm]) => body("b" + b, nm, "beard", b, (B.beard || "") === b));
+    else {
+      const slots = cat === "gear" ? ["band", "wrist", "chain"] : [cat], off = next((n) => slots.forEach((x) => delete n.on[x]));
+      out.push({ key: "none", name: cat === "gear" ? "No gear" : BASE[cat] || "None", owned: true, lock: "", sel: slots.every((x) => !cur.on[x]), look: off, apply: off });
+    }
+    const items = d.mode === "create" ? [] : [...ITEMS.values()].filter((it) => (cat === "gear" ? it.cat === "gear" : it.slot === cat));   // making a player: who it is, free
+    const mine = items.filter((it) => c.own.includes(it.id)), rest = items.filter((it) => !c.own.includes(it.id));
+    for (const it of mine.concat(rest)) {
+      const owned = c.own.includes(it.id), on = cur.on[it.slot] === it.id;
+      out.push({ key: it.id, name: it.name, it, owned, lock: owned ? "" : lockOf(it, c), sel: on, look: next((n) => { n.on[it.slot] = it.id; }),
+                 apply: next((n) => { if (cat === "gear" && on) delete n.on[it.slot]; else n.on[it.slot] = it.id; }) });
+    }
+    return out;
+  }
+
+  function optHtml(o) {
+    const d = S.dx, [look, kit, gear] = dressed(S.team, o.look(d.cur));
+    const art = HEADS.has(d.cat) ? headOf(look, kit, gear) : '<span class="m-dx-body">' + baller(look, "ready", kit, gear) + "</span>";
+    const tag = o.sel ? '<span class="m-dx-tag m-dx-on">On</span>' : o.it && !o.owned ? (o.lock ? '<span class="m-dx-tag m-dx-shut">' + glyph("lock", 1) + "</span>" :
+      '<span class="m-dx-tag">' + coin(1) + n0(o.it.price) + "</span>") : "";
+    const label = o.name + (o.it ? ", " + RARE[o.it.rarity] : "") + (o.sel ? ", wearing" + (d.cat === "gear" && o.it ? ": tap to take it off" : "") :
+      o.it && !o.owned ? (o.lock ? ". " + o.lock + ": tap to try it on" : ", " + o.it.price + " coins: tap to try it on") : "");
+    return '<button class="m-dx-opt' + (o.it ? " m-r-" + o.it.rarity : "") + (o.it && !o.owned ? " m-dx-not" : "") + (o.it && d.tryOn === o.it.id ? " m-dx-try" : "") +
+      '" type="button" role="option" aria-selected="' + !!o.sel + '" data-dxopt="' + esc(o.key) + '" aria-label="' + esc(label) + '">' + art + tag + "</button>";
+  }
+
+  function numPicker() {
+    const n = fullBody(S.team, S.dx.cur.body).num, b = (step, label, txt) => '<button class="m-chip" type="button" data-dxnum="' + step + '" aria-label="' + label + '">' + txt + "</button>";
+    return '<div class="m-dx-num">' + b(10, "Up ten", "+10") + b(1, "Up one", glyph("up", 2)) + '<span class="m-led" aria-live="polite">' + esc(n) + "</span>" +
+      b(-1, "Down one", glyph("down", 2)) + b(-10, "Down ten", "−10") + "</div>";
+  }
+
+  function stageHtml() {                         // the player on its pedestal, in the spotlight
+    const d = S.dx, it = item(d.tryOn), shown = copyLook(d.cur);
+    if (it) shown.on[it.slot] = it.id;
+    return '<div class="m-dx-spot" aria-hidden="true"></div><div class="m-dx-ped" aria-hidden="true"></div>' +
+      '<div class="m-dx-me' + (d.poof ? " m-poof" : "") + (item(shown.on.pet) ? " m-dx-pet" : "") + '"><span class="m-dx-idle">' + player(S.team, it ? "wow" : "happy", shown) + "</span></div>" +
+      (it ? '<span class="m-dx-trying">Trying on</span>' : "");
+  }
+
+  function footHtml() {                          // the label: what's on (or being tried on), and what you can do
+    const d = S.dx, t = S.team, c = closet(t), it = item(d.tryOn);
+    let what, act = "";
+    if (it) {
+      const lock = lockOf(it, c);
+      what = '<span class="m-dx-k">Trying on</span><b>' + esc(it.name) + "</b>" + rarity(it) + (lock ? "" : '<span class="m-price">' + coin(1.5) + n0(it.price) + "</span>");
+      if (lock) act = '<button class="m-btn" type="button" disabled>' + esc(lock) + "</button>";
+      else if (c.left >= it.price) act = '<button class="m-btn m-btn-hi' + (d.confirm === it.id ? " m-sure" : "") + '" type="button" data-act="dress-buy">' + (d.confirm === it.id ? "Tap to confirm" : "Buy") + "</button>";
+      else act = '<button class="m-btn" type="button" disabled>Need ' + n0(it.price - c.left) + " more</button>";
+    } else {
+      const on = d.cat === "num" ? { name: "#" + fullBody(t, d.cur.body).num } : dxOptions(d.cat).filter((o) => o.sel).pop() || { name: "" };
+      what = '<span class="m-dx-k">' + esc(catName(d.cat)) + "</span><b>" + esc(on.name) + "</b>" + (on.it ? rarity(on.it) : '<span class="m-dx-free">Free</span>');
+      if (d.mode === "create") act = '<button class="m-btn m-btn-hi" type="button" data-act="dress-ready">Ready!</button>';
+    }
+    return '<div class="m-dx-what">' + what + "</div>" + (d.mode === "create" ? "" : '<span class="m-dx-coins" aria-label="' + esc(n0(c.left) + " coins to spend") + '">' + coin(1.5) + n0(c.left) + "</span>") + act;
+  }
+
+  function slotsHtml() {                         // saving: the locker's slots, over the stage
+    const d = S.dx, t = S.team, c = closet(t), fits = Array.from({ length: NFITS }, (_, i) => (c.fits || [])[i] || null);
+    return '<div class="m-dx-slots"><p class="m-dx-k">Save this outfit to a slot</p><div class="m-dx-slot-grid">' + fits.map((f, i) =>
+      '<div class="m-dx-slot"><button class="m-fit' + (f ? "" : " m-fit-empty") + '" type="button" data-dxslot="' + i + '" aria-label="' + esc("Fit " + (i + 1) + (f ? ": replace it with this outfit" : ": save this outfit here")) + '">' +
+        (f ? '<span class="m-mini">' + player(t, "ready", f) + "</span>" : "") + "<b>Fit " + (i + 1) + "</b><small" + (d.sure === i ? ' class="m-sure"' : "") + ">" + (d.sure === i ? "Tap to replace" : f ? "Replace" : "Save here") + "</small></button>" +
+        (f ? '<button class="m-chip m-dx-clear' + (d.sure === "x" + i ? " m-sure" : "") + '" type="button" data-dxclear="' + i + '" aria-label="' + esc("Empty fit " + (i + 1)) + '">' + (d.sure === "x" + i ? "Sure?" : "Empty") + "</button>" : "") +
+      "</div>").join("") + '</div><button class="m-chip" type="button" data-act="dress-save-x">Back to dressing</button></div>';
+  }
+
+  function dxCommit(next, merge) {               // a change worn (and saved); a run of the same kind (the number) undoes as one
+    const d = S.dx;
+    if (!merge || d.merge !== merge) d.hist.push(d.cur);
+    if (d.hist.length > 40) d.hist.shift();
+    d.merge = merge || null;
+    d.cur = next;
+    d.poof = true;
+    setLook(next);
+    paintDress();
+  }
+
+  function dxPick(key) {
+    const d = S.dx, o = d && dxOptions(d.cat).find((x) => x.key === key);
+    if (!o) return;
+    d.confirm = null;
+    if (o.it && !o.owned) { d.tryOn = d.tryOn === o.it.id ? null : o.it.id; sfx(d.tryOn ? "equip" : "unequip"); paintDress(); return; }   // not yours: try it on
+    d.tryOn = null;
+    if (o.sel && !(o.it && d.cat === "gear")) { sfx("tap"); paintDress(); return; }
+    sfx(o.sel ? "unequip" : "equip");
+    dxCommit(o.apply(d.cur));
+  }
+
+  function dxNum(step) {
+    const d = S.dx, n = +fullBody(S.team, d.cur.body).num || 0;
+    sfx("tick", { up: step > 0 });
+    dxCommit({ on: d.cur.on, body: Object.assign({}, d.cur.body || {}, { num: String((((n + step) % 100) + 100) % 100) }) }, "num");
+  }
+
+  function dxUndo() {
+    const d = S.dx;
+    if (!d || !d.hist.length) return;
+    Object.assign(d, { cur: d.hist.pop(), merge: null, tryOn: null, confirm: null, poof: true });
+    setLook(d.cur);
+    sfx("rewind");
+    paintDress();
+  }
+
+  function dxDice() {                            // a random player (and, dressing, a random outfit from what you own)
+    const d = S.dx, c = d && closet(S.team), pick = (a) => a[Math.floor(Math.random() * a.length)];
+    if (!c) return;
+    const body = Object.assign({}, d.cur.body || {}, { skin: pick(BODY.skins), hair: pick(BODY.hair)[0], hc: pick(BODY.hc)[0],
+                                                     beard: Math.random() < 0.3 ? pick(BODY.beards.filter((b) => b[0]))[0] : "" });
+    const on = d.mode === "create" ? Object.assign({}, d.cur.on) : {};
+    if (d.mode === "create") Object.values(OVER).forEach((x) => delete on[x]);
+    else {
+      for (const slot of ["kit", "shoes", "hat", "face", "back", "pet", "aura", "skin", "hair", "dye", "band", "wrist", "chain"]) {
+        const mine = c.own.filter((id) => item(id) && item(id).slot === slot);
+        if (mine.length && Math.random() < ({ kit: 0.8, shoes: 0.7, skin: 0.2, hair: 0.3, dye: 0.3 }[slot] || 0.45)) on[slot] = pick(mine);
+      }
+    }
+    Object.assign(d, { tryOn: null, confirm: null });
+    sfx("dice");
+    dxCommit({ on, body });
+  }
+
+  function dxReady() {                           // "Create your player": done (the team's look, if nothing changed, is yours now)
+    const d = S.dx;
+    if (!d) return;
+    if (!d.cur.body) dxCommit({ on: d.cur.on, body: fullBody(S.team, null) });
+    closeDress(true);
+  }
+
+  async function dxBuy(btn) {                    // the one being tried on: two taps, and it's on
+    const d = S.dx, t = S.team, it = item(d && d.tryOn), c = t === null ? null : closet(t);
+    if (!d || !it || !c || c.own.includes(it.id) || lockOf(it, c) || c.left < it.price) return;
+    if (d.confirm !== it.id) { d.confirm = it.id; paintDress(); sfx("confirm"); return; }
+    d.confirm = null;
+    const next = copyLook(d.cur);
+    next.on[it.slot] = it.id;
+    if (!API) {
+      const w = wardrobe(t);
+      w.own.push(it.id);
+      saveWardrobe(t, w);
+      d.tryOn = null;
+      sfx("buy");
+      toast("Bought " + it.name + ". You're wearing it.");
+      dxCommit(next);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await flushWear();
+      const me = await api("/api/buy", { item: it.id });   // the server puts it on, over what's worn
+      d.hist.push(d.cur);
+      Object.assign(d, { tryOn: null, merge: null, cur: copyLook({ on: me.on, body: me.body }), poof: true });
+      S.acct = me;
+      looksFromMe();
+      dirtyOthers();
+      sfx("buy");
+      toast("Bought " + it.name + ". You're wearing it.");
+      gotMe(me);
+    } catch (e) { toast("That didn't go through: " + e.message); sfx("nope"); }
+    paintDress();
+  }
+
+  async function dxSlot(i, clear) {              // save the outfit into slot i (or empty it): two taps over one that's there
+    const d = S.dx, c = d && closet(S.team);
+    if (!c) return;
+    const had = (c.fits || [])[i], key = clear ? "x" + i : i;
+    if ((had || clear) && d.sure !== key) { d.sure = key; paintDress(); sfx("confirm"); return; }
+    d.sure = null;
+    const fit = clear ? null : copyLook(d.cur);
+    try {
+      if (!API) { const w = wardrobe(S.team); w.fits[i] = fit; saveWardrobe(S.team, w); }
+      else { await flushWear(); gotMe(await api("/api/fit", { slot: i, fit })); }
+      sfx(clear ? "unequip" : "coin");
+      toast(clear ? "Fit " + (i + 1) + " is empty" : "Saved to your locker: fit " + (i + 1));
+      if (!clear) d.slots = false;
+    } catch (e) { toast(e.message); sfx("nope"); }
+    paintDress();
   }
 
   // ------------------------------------------------------------------------------------------ the menu
@@ -1587,7 +2017,7 @@
   }
 
   // ------------------------------------------------------------------------------------------ tabs and the top bar
-  const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop };
+  const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop, locker: renderLocker };
   const TAB_ORDER = Object.keys(RENDER);
 
   function heatSound() {                         // your player's weather, out loud
@@ -1607,7 +2037,8 @@
     if (!panel.childElementCount || S.dirty[tab]) { S.dirty[tab] = false; RENDER[tab](); }
     else if (tab === "game") { const g = gameMatchup(); if (g.a !== null && g.b !== null) loadCourt(g); }
     window.scrollTo(0, 0);
-    if (SND) SND.music(tab === "shop" ? "shop" : "theme");
+    if (SND) SND.music(tab === "shop" || tab === "locker" ? "shop" : "theme");
+    if (tab === "locker") firstVisit();
     if (!zap) return;
     sfx("tab", { i: TAB_ORDER.indexOf(tab) });
     if (tab === "heat") heatSound();
@@ -1685,7 +2116,7 @@
       if (t.classList.contains("m-tab")) { show(t.dataset.tab, true); return; }
       if (t.id === "menu-btn") { openMenu(); return; }
       if (t.id === "sync") { sfx("tap"); sync(); return; }
-      if (t.id === "acct-btn") { openAcct(); return; }
+      if (t.id === "acct-btn") { goAccount(); return; }
       if (t.dataset.login) { S.login = { step: "code", team: +t.dataset.login, name: name(+t.dataset.login) }; renderAcct(); sfx("tap"); const i = $("#code-in"); if (i) i.focus(); return; }
       if (t.dataset.newcode) { newCode(+t.dataset.newcode); return; }
       if (t.dataset.auth) { S.auth = { mode: t.dataset.auth }; renderAcct(); sfx("tap"); const i = $("#au-user") || $("#au-code"); if (i) i.focus(); return; }
@@ -1725,7 +2156,16 @@
       if (t.dataset.cat) { sfx("tick"); S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
       if (t.dataset.item) { tapItem(t.dataset.item); return; }
       if (t.dataset.off) { takeOff(t.dataset.off); return; }
-      if (t.dataset.num) { bumpNumber(+t.dataset.num); return; }
+      if (t.dataset.dxcat) {
+        const d = S.dx;
+        if (d && d.cat !== t.dataset.dxcat) { Object.assign(d, { cat: t.dataset.dxcat, tryOn: null, confirm: null, slots: false, sure: null }); sfx("whoosh"); paintDress(true); }
+        return;
+      }
+      if (t.dataset.dxopt !== undefined) { dxPick(t.dataset.dxopt); return; }
+      if (t.dataset.dxnum) { dxNum(+t.dataset.dxnum); return; }
+      if (t.dataset.dxslot) { dxSlot(+t.dataset.dxslot, false); return; }
+      if (t.dataset.dxclear) { dxSlot(+t.dataset.dxclear, true); return; }
+      if (t.dataset.fit) { wearFit(+t.dataset.fit); return; }
       if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); openRecap(wk, tm); return; }
       if (t.dataset.trade) { openTrade(t.dataset.trade); return; }
       if (t.dataset.replay) { replayTrade(t); return; }
@@ -1744,7 +2184,30 @@
       else if (act === "close-show") closeShow();
       else if (act === "to-shop") { closeShow(); closeAcct(); show("shop", true); }
       else if (act === "to-shop2") { closeAcct(); show("shop", true); }
-      else if (act === "signin" || act === "account") { if ($("#sheet").dataset.mode === "pick" || !$("#sheet").hidden) closeMenu(); openAcct(); }
+      else if (act === "signin" || act === "account") { if (!$("#sheet").hidden) closeMenu(); goAccount(); }
+      else if (act === "dress" || act === "create") {
+        if (S.tab !== "locker" && API && !(S.acct && S.acct.linked)) { goAccount(); return; }
+        if (S.tab !== "locker") show("locker", true);
+        openDress(act);
+      }
+      else if (act === "to-dress") { closeShow(); closeAcct(); show("locker", true); openDress("dress", t.dataset.cat); }
+      else if (act === "dress-done") closeDress();
+      else if (act === "dress-ready") dxReady();
+      else if (act === "dress-undo") dxUndo();
+      else if (act === "dress-dice") dxDice();
+      else if (act === "dress-buy") dxBuy(t);
+      else if (act === "dress-save") {
+        if (!S.dx) openDress("dress");
+        if (S.dx) { Object.assign(S.dx, { slots: !S.dx.slots, sure: null, tryOn: null, confirm: null }); sfx("tap"); paintDress(); }
+      }
+      else if (act === "dress-save-x" && S.dx) { Object.assign(S.dx, { slots: false, sure: null }); sfx("tap"); paintDress(); }
+      else if (act === "dx-up" || act === "dx-down") { const l = $("#dx-list"); if (l) l.scrollBy({ top: (act === "dx-up" ? -0.8 : 0.8) * l.clientHeight, behavior: calm() ? "auto" : "smooth" }); sfx("tick", { up: act === "dx-up" }); }
+      else if (act === "hop") { hop(); sfx("boing"); }
+      else if (act === "fits" || act === "trophies") {
+        const h = $(act === "fits" ? "#locker-fits" : "#locker-achs");
+        sfx("tap");
+        if (h) h.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+      }
       else if (act === "acct-close") closeAcct();
       else if (act === "login-check") linkCheck(false);
       else if (act === "login-espn" && S.login) linkStart(S.login.team);
@@ -1755,10 +2218,10 @@
         const c = S.login.code;
         (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast("Copied " + c), () => toast("Your code is " + c));
       }
-      else if (act === "tag-edit") { S.editTag = true; renderAcct(); const i = $("#tag-in"); if (i) { i.focus(); i.select(); } }
-      else if (act === "signout") { signedOut(); S.login = null; S.auth = null; renderAcct(); toast("Signed out on this phone"); }
+      else if (act === "tag-edit") { S.editTag = true; repaintAcct(); const i = $("#tag-in"); if (i) { i.focus(); i.select(); } }
+      else if (act === "signout") { signedOut(); S.login = null; S.auth = null; repaintAcct(); toast("Signed out on this phone"); }
       else if (act === "signout-all") {
-        api("/api/signout-all", {}).then(() => { signedOut(); renderAcct(); toast("Signed out everywhere"); }).catch((e) => toast(e.message));
+        api("/api/signout-all", {}).then(() => { signedOut(); repaintAcct(); toast("Signed out everywhere"); }).catch((e) => toast(e.message));
       }
       else if (act === "mine") { sfx("tap"); S.watch = null; renderGame(); }
       else if (act === "stest" && SND) {
@@ -1768,7 +2231,7 @@
       else if (act === "no-tip") { store.set("noInstallTip", true); const b = t.closest(".m-banner"); if (b) b.remove(); }
       else if (act === "install" && S.install) { S.install.prompt(); S.install = null; }
     });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow() && !closeAcct()) closeMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow() && !closeDress() && !closeAcct()) closeMenu(); });
     document.addEventListener("submit", (e) => {
       if (e.target.dataset.form === "tag") { e.preventDefault(); saveTag(); }
       if (e.target.dataset.form === "code") { e.preventDefault(); linkWithCode(); }

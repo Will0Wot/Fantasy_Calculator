@@ -79,7 +79,7 @@ def test_the_catalog_is_sound():
     cats = {k for k, _ in cat["cats"]}
     ids = [it["id"] for it in cat["items"]]
     assert len(ids) == len(set(ids))
-    slots = {"kit", "shoes", "hair", "dye", "face", "hat", "back", "pet", "band", "chain", "wrist", "number", "aura"}
+    slots = {"kit", "shoes", "hair", "dye", "skin", "face", "hat", "back", "pet", "band", "chain", "wrist", "aura"}
     hexa = re.compile(r"^#[0-9a-f]{6}$")
     for it in cat["items"]:
         id_, slot, price, value = it["id"], it["slot"], it["price"], it["value"]
@@ -92,6 +92,8 @@ def test_the_catalog_is_sound():
             assert len(value) in (2, 3) and all(hexa.match(c) for c in value[:2]), id_
         elif slot == "hair":
             assert value in sprites.HAIR, id_
+        elif slot == "skin":                                          # a skin and its shade
+            assert len(value) == 2 and all(hexa.match(c) for c in value), id_
         elif slot in ("dye", "band", "chain", "wrist"):
             assert hexa.match(value), id_
     assert {it["cat"] for it in cat["items"]} == cats                 # no empty shelf

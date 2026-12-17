@@ -68,7 +68,9 @@ Two palettes, both selected by hand (dark is not an inverted light):
 
 Every team is a pixel basketball player, 20×35 pixels: high-tops, tube socks, baggy shorts and a jersey with
 a number. A hash of the league and team picks the look, so a team has the same player on every tab: hair
-(crop, hi-top, bald with a headband, afro, headband), skin, hair colour, shades or not, and the number.
+(crop, hi-top, bald with a headband, afro, headband), skin, hair colour, shades or not, and the number. The
+hash picks from the first six skins and hair colours only, so the tones and styles the phone app's Locker added
+later (`sprites.SKINS`, `HAIR`, `HAIR_COLORS`, `BEARDS`) never changed a team's look.
 
 The player is drawn in layers, each defined once in the stylesheet with colour variables (`--sk` skin,
 `--hr` hair, `--j`/`--jd`/`--jt` jersey, `--sh` shorts…). A player in the page is a few empty elements and its
@@ -166,19 +168,44 @@ from the website's own pieces, so the two can't drift apart: the stylesheet is `
 same seeds (the snapshot's `app` section).
 
 - **Layout.** A scoreboard-black top bar (always dark, so the status bar's white text reads on it) with the
-  league, the week and the day; five tabs at the bottom (Game, Scores, Table, Heat, Shop), each a 9×9 pixel
+  league, the week and the day; six tabs at the bottom (Game, Scores, Table, Heat, Shop, Locker), each a 9×9 pixel
   picture that crackles with the same electric animation as the website's tabs when tapped. Both bars pad
   themselves with the screen's safe areas (the notch, the home bar). One column on a phone, two from 700px.
 - **The Shop** dresses your team's player. The catalog (`tradecalc/shop.py`) is built into `app.js`; each item
-  fills one slot (jersey, shoes, hair, hair colour, shades, headband, chain, sweatbands, number, glow). The
+  fills one slot (jersey, shoes, hair, hair colour, skin, shades, headband, chain, sweatbands, glow…). The
   jersey and shoes are the kit's colour variables, so a purchase recolours the same sprite; the gear the
   website's player doesn't have (headband over any hair, chain, sweatbands) is three more box-shadow layers
   (`tc-l4`–`tc-l6`) drawn in variables too. The special jerseys flip their colour variables in `steps()`
   keyframes (custom properties animate discretely), and a glow is a stepped `drop-shadow`. Your player wears it
-  all everywhere a sprite of your team appears; the court takes the hair, its colour and the shades (its
-  jerseys stay in the two sides' colours). Owned items and what's worn live in `localStorage`
-  (`tc.shop.<season>.<team>`); coins come with the snapshot (`tradecalc/coins.py`), so nobody can grant
-  themselves more. Buying takes two taps; the coins fly from the wallet to the item.
+  all everywhere a sprite of your team appears; the court takes the skin, hair, its colour, the shades and the
+  beard (its jerseys stay in the two sides' colours). Without accounts, owned items and what's worn live in
+  `localStorage` (`tc.shop.<season>.<team>`); coins come with the snapshot (`tradecalc/coins.py`), so nobody can
+  grant themselves more. Buying takes two taps; the coins fly from the wallet to the item.
+- **The Locker** (the sixth tab) is the profile, laid out as an original pixel locker room in the team's
+  colours (CSS shapes, no images): a mirror with bulbs (opens Dress up), lockers (yours carries your number and
+  opens the saved outfits), a trophy shelf (one to three cups as achievements come in; scrolls to them), a bench
+  and your player, who hops when tapped. Below: the ID card (level, gamer tag, title, XP), the six fit slots, the
+  next reward, the reward track, achievements, seasons, the commissioner's team codes and the account.
+  - **The body** is who the player is, free for everyone: `{skin, hair, hc, beard, num}`, each optional (the
+    team's own look fills the rest). The choices are `shop.BODY` (indices into `sprites.SKINS` and
+    `HAIR_COLORS`, names in `HAIR` and `BEARDS`). Shop items go over it: a Shop skin (`[skin, shade]`), Shop
+    hair and dyes. The beard is one more layer (`tc-lw`, after the mouth) with its stubble colour (`--bd`)
+    mixed from the hair and the skin.
+  - **Dress up** (`#dress`) is a full-screen doll maker: parts down the left (9×9 glyphs from
+    `mobile.GLYPHS`), a scrolling strip of choices (heads for skin, hair, colour, beard, hat and face; the whole
+    player for the rest), and the player on a pedestal under a spotlight. Each tap is worn and saved at once
+    (taps within 400 ms go as one request; newer taps win). Not-owned items are tried on with their price and
+    bought in two taps. Undo keeps 40 steps (a run of number taps is one), the dice shuffles the body and an
+    outfit from what you own, and save puts the look in one of six slots (`shop.FITS`; replacing or emptying
+    one takes two taps). "Create your player" is the same screen with only the body's parts and a Ready
+    button: it opens after connecting an account, and once per phone for a player nobody has made yet.
+    Celebrations (a level up, achievements) wait until Dress up closes.
+  - **Under a hat** the headband goes and the hair is cut at the hat's last row (`brim` in the catalog,
+    `clip-path` on the hair layer), so long hair and locs still show below a cap. Hats marked `hair` (cat ears,
+    headphones, the halo) keep all of it.
+  - **Retired items** (`shop.RETIRED`): the five basic hairstyles and the number the Shop used to sell are free
+    body choices now. The server takes them out of every closet, refunds them (less spent) and moves the look
+    into the body, so nobody loses what they had.
 - **Recaps and trades** open full screen like a game's results screen. Each part enters in turn (a CSS delay
   per act): the week and its dates, both faces with the scores counting up, the stamp (WIN, LOSS, TIE), the top
   five with growing bars, the coins, then the trades. A trade is an original center-court scene: the two
@@ -193,7 +220,7 @@ same seeds (the snapshot's `app` section).
   - **Connecting ESPN:** each account is connected once to the ESPN member who owns a team; levels, coins and
     the closet come from that, so they carry over seasons. There's one account per member.
   - **Team codes:** three of 512 words (`src/words.js`) for each team, made by the commissioner with
-    `discord-bot/codes.mjs` or in their profile. Only a SHA-256 of league, team and code is kept, and wrong
+    `discord-bot/codes.mjs` or in the Locker. Only a SHA-256 of league, team and code is kept, and wrong
     guesses are rate-limited per address and per team. The commissioner is whoever's account is connected to
     `COMMISSIONER_TEAM`.
   - **The ESPN backup:** no stored state. The server returns a signed challenge (team, random nonce, 15-minute
@@ -207,15 +234,18 @@ same seeds (the snapshot's `app` section).
   - XP is every coin the member's teams ever earned plus achievement XP, and level n takes 40·n·(n−1).
   - Each level pays 20 × the level in coins; levels and two achievements give items.
   - Purchases are checked against level, wallet and ownership.
-  - One public "looks" document holds every team's outfit, which `app.js` dresses players in on every phone.
+  - One public "looks" document holds every team's outfit and body, which `app.js` dresses players in on every
+    phone.
+  - `/api/wear` takes `{on, body}` and checks the body against `catalog.body`; `/api/fit` saves or empties one
+    of the six slots. An app from before the Locker sends `{on, num}`; the number goes into the body.
 
   With `API_URL` empty, the app builds without accounts (purchases stay on the phone, no levels).
 - **Shop art** (`tradecalc/shop_art.py`): every hat, face piece, back piece, pet, patterned jersey, special
   shoe and particle aura is a text grid placed on the 20 × 35 player (it may reach outside it: wings, pets),
   painted as box-shadow pixels like the rest of the player. Several grids make a stepped flip-book.
   - Layers, back to front: back piece (`tc-lb`, behind the body; pixels the body always covers aren't drawn),
-    body, pattern (`tc-l7`, only on the jersey's own cells), feet (`tc-lf`), hair (hidden under most hats),
-    face, face piece (`tc-l9`), hat (`tc-l8`), chain, number, aura (`tc-lx`), pet (`tc-lp`).
+    body, pattern (`tc-l7`, only on the jersey's own cells), feet (`tc-lf`), hair (cut at a hat's brim), face,
+    beard (`tc-lw`), shades, face piece (`tc-l9`), hat (`tc-l8`), chain, number, aura (`tc-lx`), pet (`tc-lp`).
   - The art is about 180 KB of CSS before compression, about 15 KB compressed.
 - **Sound** (`mobile/sound.js`, `window.TCSound`) is synthesized with Web Audio: pulse waves like an old
   console's sound chip (12.5%, 25%, 50%), a triangle bass and filtered hiss, so there are no recordings to
