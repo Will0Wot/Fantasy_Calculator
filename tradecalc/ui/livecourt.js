@@ -28,6 +28,10 @@
   const WORD = { dunk: "SLAM DUNK", three: "THREE", jumper: "SWISH", layup: "LAYUP", putback: "PUTBACK",
                  freethrow: "FREE THROW", brick: "CLANK", turnover: "TURNOVER", block: "REJECTED", steal: "STEAL",
                  board: "REBOUND", dime: "ASSIST", adjust: "STAT CHANGE" };
+  const sfx = (name, o) => {                           // the phone app's sound (mobile/sound.js); nothing listens on the website
+    const f = window.tcSfx;
+    if (typeof f === "function") { try { f(name, o || {}); } catch (e) { /* a sound is never worth a broken court */ } }
+  };
 
   // ------------------------------------------------------------------------------------------ helpers
   const lerp = (a, b, p) => a + (b - a) * p;
@@ -316,8 +320,8 @@
       if (!ctl) return;
       ctl.classList.remove("tc-lc-off");
       const on = (act, fn) => { const b = ctl.querySelector("[data-act='" + act + "']"); if (b) b.addEventListener("click", fn); };
-      on("replay", () => this.replay());
-      on("skip", () => this.skip());
+      on("replay", () => { sfx("replay"); this.replay(); });
+      on("skip", () => { sfx("skip"); this.skip(); });
     }
 
     // ---------------------------------------------------------------------- the queue
@@ -394,6 +398,7 @@
 
     skip() {
       this.steps = []; this.step = null; this.tweens = []; this.timers = [];
+      this.loud = true;                  // a skip to a final week still ends on the buzzer
       this.applyInstant(this.plays.length);
       this.items = [];
       for (const a of this.act) { a.pose = null; a.z = 0; a.face = "ready"; a.moving = false; }
@@ -410,7 +415,7 @@
         this.io.observe(this.cv);
       }
       const tick = (now) => {
-        if (!this.root.isConnected) { if (this.io) this.io.disconnect(); return; }
+        if (!this.root.isConnected) { if (this.io) this.io.disconnect(); this.hum(false); return; }
         const dt = Math.min(50, Math.max(0, now - this.last));
         this.last = now;
         if (now - (this.colAt || 0) > 1000) { this.colAt = now; if (this.checkColors() && !this.running) this.draw(); }
@@ -422,9 +427,14 @@
           this.draw();
           if (REDUCE && this.idling && !this.steps.length && !this.step) this.running = false;
         }
+        this.hum(this.running && this.visible && !document.hidden && !this.idling);
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
+    }
+
+    hum(on) {          // the crowd murmurs while a game plays on screen
+      if (on !== !!this.humming) { this.humming = on; sfx("crowd", { on }); }
     }
 
     advance(ms) {
@@ -560,13 +570,17 @@
       };
     }
 
-    clank(R) { this.clankT[R.side] = this.wall; this.pops.push({ s: "CLANK!", x: R.hx - R.dir * 14, y: RIM_Y - 34, t0: this.wall, scale: 1 }); }
+    clank(R) {
+      this.clankT[R.side] = this.wall;
+      this.pops.push({ s: "CLANK!", x: R.hx - R.dir * 14, y: RIM_Y - 34, t0: this.wall, scale: 1 });
+      sfx("clank", { x: R.hx });
+    }
 
     celebrate(R, a, d) {     // the scorer jumps for joy while the ball bounces under the basket
-      let y0, x0;
+      let y0, x0, was = 0;
       return {
         d: d || 700,
-        start: () => { a.face = "grin"; R.d.face = "sad"; a.how = "stand"; x0 = this.ball.x; y0 = this.ball.y; this.ball.owner = null; this.ball.mode = "air"; },
+        start: () => { a.face = "grin"; R.d.face = "sad"; a.how = "stand"; x0 = this.ball.x; y0 = this.ball.y; this.ball.owner = null; this.ball.mode = "air"; was = 0; },
         tick: (p) => {
           a.z = Math.abs(Math.sin(p * Math.PI * 2)) * 6;
           a.pose = ["v", a.z > 1 ? "jump" : "stand"];
@@ -574,6 +588,9 @@
           b.x = lerp(x0, R.hx - R.dir * 14, p); b.fy = MID;
           if (p < 0.25) b.y = lerp(y0, fl, (p / 0.25) * (p / 0.25));
           else { const q = (p - 0.25) / 0.75; b.y = fl - Math.abs(Math.sin(q * Math.PI * 2)) * 13 * (1 - q); }
+          if (was < 0.25 && p >= 0.25) sfx("bounce", { x: b.x, v: 0.45 });          // down from the net, and once more
+          else if (was < 0.625 && p >= 0.625) sfx("bounce", { x: b.x, v: 0.22 });
+          was = p;
         },
         end: () => { a.z = 0; a.pose = null; a.face = "ready"; R.d.face = "ready"; },
       };
@@ -654,12 +671,14 @@
         S.push(this.move(480, [[R.o, x, LANE, "drib"], [R.d, x + R.dir * 15, LANE + 2, "guard"]]));
         S.push(this.rise(R.o, 200, 8));
         S.push(this.flight([R.hx - R.dir * 6, RIM_Y - 2, MID], 26, 620, () => this.contest(R.d, 120)));
-        let bx, by;
-        S.push({ d: 640, start: () => { this.clank(R); bx = this.ball.x; by = this.ball.y; R.o.face = "sad"; this.scored(p, WORD.brick, R.hx - R.dir * 6, RIM_Y - 14); },
+        let bx, by, was = 0;
+        S.push({ d: 640, start: () => { this.clank(R); bx = this.ball.x; by = this.ball.y; was = 0; R.o.face = "sad"; this.scored(p, WORD.brick, R.hx - R.dir * 6, RIM_Y - 14); },
                  tick: (q) => { const b = this.ball, tx = this.spot(R, 46);
                    b.x = lerp(bx, tx, q); b.fy = lerp(MID, LANE, q);
                    b.y = q < 0.6 ? lerp(by, LANE - 4, q / 0.6) - 30 * 4 * (q / 0.6) * (1 - q / 0.6)
-                                 : LANE - 4 - Math.abs(Math.sin(((q - 0.6) / 0.4) * Math.PI)) * 8; } });
+                                 : LANE - 4 - Math.abs(Math.sin(((q - 0.6) / 0.4) * Math.PI)) * 8;
+                   if (was < 0.6 && q >= 0.6) sfx("bounce", { x: b.x, v: 0.4 });
+                   was = q; } });
         S.push(this.move(380, [[R.d, this.spot(R, 46), LANE, "run"]], { end: () => { this.ball.owner = R.d; this.ball.mode = "drib"; R.d.how = "drib"; R.d.facing = -R.dir; } }));
         S.push({ d: 420, end: () => { R.o.face = "ready"; } });
       } else if (k === "turnover") {
@@ -748,6 +767,7 @@
     dayIntro(it) {
       const S = [], label = this.days[it.day - 1] || "";
       S.push(this.call(() => {
+        if (!it.first) sfx("day");
         this.dayLabel(it.day);
         this.led.base = "DAY " + it.day + " · " + label + (it.live ? " · TONIGHT" : "");
         for (const a of this.act) { a.pose = null; a.z = 0; a.face = "ready"; }
@@ -761,7 +781,7 @@
       }));
       if (it.first) {
         const a = this.act[0], b = this.act[2];
-        S.push({ d: 1100, start: () => { a.pose = b.pose = ["down", "crouch"]; this.flashLed("TIP-OFF"); },
+        S.push({ d: 1100, start: () => { a.pose = b.pose = ["down", "crouch"]; this.flashLed("TIP-OFF"); sfx("tip"); },
                  tick: (q) => {
                    const bl = this.ball; bl.x = 160; bl.fy = MID + 2;
                    bl.y = MID - 26 - Math.sin(Math.min(1, q * 1.25) * Math.PI) * 50;
@@ -777,13 +797,15 @@
 
     // ---------------------------------------------------------------------- scoring
     scored(p, word, x, y) {
-      const t = p.team;
+      const t = p.team, ahead = Math.sign(this.sc[0] - this.sc[1]);
       this.sc[t] = Math.round((this.sc[t] + p.pts) * 100) / 100;
       this.paintScore(t, true);
       this.floaters.push({ s: signed(p.pts), x, y, t0: this.wall, team: p.pts >= 0 ? t : -1 });
       if (p.pts > 0) this.cheer = { side: t, t0: this.wall };
       if (p.pts >= 40) this.flashT = this.wall;
-      const lit = this.streak(p);
+      const lit = this.streak(p), after = Math.sign(this.sc[0] - this.sc[1]);
+      this.loud = true;
+      sfx("play", { kind: p.kind, pts: p.pts, team: t, x, lit, lead: ahead !== 0 && after === -ahead, live: p.live });
       this.flashLed(lit ? "ON FIRE" : word);
       this.led.base = (p.no ? "#" + p.no + " " : "") + p.who + " " + signed(p.pts) + (p.line ? " · " + p.line : "");
       this.recent.unshift(p);
@@ -814,6 +836,7 @@
           this.act[0].face = win === 0 ? "grin" : win === 1 ? "cry" : "ready";
           this.act[2].face = win === 1 ? "grin" : win === 0 ? "cry" : "ready";
           this.winner = win;
+          if (this.loud) { this.loud = false; sfx("final", { win }); }     // only a week played (or skipped) to its end
         } })];
       } else if (this.cursor === 0) {
         this.idleMode = "tip";
@@ -931,6 +954,8 @@
       if (b.mode === "drib") {
         const side = a.facing > 0 ? 1 : -1, hand = a.y - a.z - 12, fl = a.y - 4, q = (this.wall % 340) / 340;
         b.x = a.x + side * 8; b.y = lerp(hand, fl, Math.abs(Math.sin(q * Math.PI))); b.fy = a.y;
+        if (q >= 0.5 && this.bq < 0.5 && this.running && !this.idling) sfx("bounce", { x: b.x, v: 0.5 });   // the dribble (not while waiting)
+        this.bq = q;
       } else if (b.mode === "hold") {
         b.x = a.x; b.y = a.y - a.z - 37; b.fy = a.y;
       }

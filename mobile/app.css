@@ -44,6 +44,8 @@ a { color: var(--tc-hi); }
 }
 .m-icon-btn:active { color: #ffffff; }
 .m-icon-btn.m-spin .m-glyph { animation: m-turn .6s steps(4) infinite; }
+.m-snd[aria-pressed="false"] .m-snd-on, .m-snd[aria-pressed="true"] .m-snd-off { display: none; }
+.m-snd[aria-pressed="false"] { color: var(--m-amber-2); opacity: .7; }
 .m-glyph { vertical-align: middle; }
 
 /* ---- the page ---------------------------------------------------------------------------------------- */
@@ -222,6 +224,16 @@ button.m-mu:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(-
 .m-steps { margin: 4px 0 0; padding-left: 1.3em; font-size: .9rem; color: var(--tc-muted); }
 .m-steps li { margin: 4px 0; }
 .m-row-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.m-stest {                          /* Menu > Sound test: an old cartridge's options screen */
+  display: grid; grid-template-columns: 1fr auto auto auto auto; align-items: center; gap: 8px; margin: 0 4px 10px 0;
+  font: 12px/1 var(--tc-font); text-transform: uppercase; letter-spacing: .04em; color: var(--tc-muted);
+}
+.m-stest .m-chip { min-width: 44px; min-height: 40px; }
+.m-stest .m-led { min-width: 2.2em; text-align: center; font: 20px/1 var(--tc-font); color: var(--tc-text); }
+.m-stest-name {
+  grid-column: 1 / -1; padding: 9px 10px; font: 14px/1.2 var(--tc-font); text-transform: uppercase; color: var(--m-amber);
+  background: var(--m-night); border: 2px solid #2b2545; text-shadow: 0 0 6px rgba(255, 176, 0, .5);
+}
 .m-small { font-size: .78rem; color: var(--tc-muted); }
 
 /* ---- the toast ------------------------------------------------------------------------------------------ */

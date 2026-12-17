@@ -1,7 +1,8 @@
 """The phone app: a small web app (mobile/) that people open from a link and add to their home screen, where it
 runs full screen with its own icon on iPhone and Android. GitHub Pages serves it for free.
 
-It shows the home league the way the website does, sized for a phone, in five tabs:
+It shows the home league the way the website does, sized for a phone, in five tabs (with a 90s arcade game's
+sound, made in the phone: mobile/sound.js):
   Game    this week's matchup as the live court (the Matchup tab's court; the phone reads ESPN's box scores
           itself, so every point is a basket as it happens), the projected final and the weeks still to play
   Scores  every matchup of a week: live totals and win chances, finals with the upsets, the weeks ahead, and
@@ -64,6 +65,10 @@ GLYPHS = {
              ".#.####.."],
     "shop": [".#######.", "#.#.#.#.#", "#########", ".#.#.#.#.", ".#.....#.", ".#.##..#.", ".#.##..#.", ".#.##..#.",
              "#########"],
+    "sound": ["....#....", "...##..#.", "..###...#", "#####.#.#", "#####.#.#", "#####.#.#", "..###...#", "...##..#.",
+              "....#...."],
+    "mute": ["....#....", "...##....", "..###....", "#####.#.#", "#####..#.", "#####.#.#", "..###....", "...##....",
+             "....#...."],
 }
 
 
@@ -196,6 +201,7 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL)
         "app.css": (arcade.css() + "\n\n/* ======== the phone app (mobile/app.css) ======== */\n" + css + "\n" +
                     shop.css() + "\n").encode(),
         "plays.js": _src("plays.js").encode(),
+        "sound.js": _src("sound.js").encode(),
         "court.js": livecourt.js().encode(),
         "app.js": (_src("app.js").replace("__ART__", json.dumps(art(), separators=(",", ":")))
                    .replace("__SHOP__", json.dumps(shop.catalog(), separators=(",", ":")))
@@ -213,7 +219,7 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL)
         digest.update(k.encode() + b"\0" + files[k])
     digest.update(page.encode() + worker.encode())
     version = digest.hexdigest()[:10]
-    versioned = ("app.css", "plays.js", "court.js", "app.js")
+    versioned = ("app.css", "plays.js", "sound.js", "court.js", "app.js")
     shell = ["./", "index.html"] + [f"{k}?v={version}" if k in versioned else k for k in files]
     page = (page.replace("__V__", version).replace("__NAME__", html.escape(name))
             .replace("__SHORT__", html.escape(short_name(name))).replace("__NIGHT__", NIGHT))

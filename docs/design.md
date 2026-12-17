@@ -185,6 +185,18 @@ same seeds (the snapshot's `app` section).
   players step in, each throws a card listing what the other side gets, the cards cross with a spark, "TRADE!"
   lights up and both grin. Skip finishes every animation at once; with reduced motion the page starts at its
   end (each element's resting style is its final state).
+- **Sound** (`mobile/sound.js`, `window.TCSound`) is synthesized with Web Audio: pulse waves like an old
+  console's sound chip (12.5%, 25%, 50%), a triangle bass and filtered hiss, so there are no recordings to
+  download or license and every sound is original. Each effect schedules its own notes; the court reports its
+  moments through `window.tcSfx(event, info)` (a dribble, a basket by kind and points, a clank, the tip-off, a
+  new day, the final buzzer, and whether a game is playing, which brings up the crowd's murmur), and on the
+  website nothing listens, so the shared court stays silent there. The two tunes are 8-bar loops written out as
+  `note:steps` text, played by a look-ahead scheduler; they duck under a game or a recap. A recap's sounds are
+  scheduled in time with its acts and cut short by Skip or Close. Browsers only allow sound after a tap: the
+  first one opens the audio (sounds asked for while it opens play right after). Settings live in
+  `localStorage` (`tc.sound`: effects on, music off by default); the audio is suspended whenever the app is
+  hidden or switched off. The audio session is "ambient", so it mixes with the phone's own music and an iPhone
+  on silent stays silent. `TCSound.check(name)` renders any sound offline to measure its peak and loudness.
 - **The court** is mounted by the app (`window.tcCourt.mount`) on a card it builds like `livecourt.card()`.
   Every 40 seconds while one of the two teams' games is on, the app reads ESPN's box score and hands the court
   the new plays with `court.feed()`, which plays only what's new: the court is never rebuilt mid-game.
