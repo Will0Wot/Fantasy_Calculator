@@ -12,6 +12,7 @@ on:
       - "mobile/**"
       - "tradecalc/mobile.py"
       - "tradecalc/shop.py"            # the Shop's catalog and the coin rules are built into the app
+      - "tradecalc/shop_art.py"        # and its pixel art
       - "tradecalc/coins.py"
       - "tradecalc/ui/**"
       - "tradecalc/static/**"

@@ -1,0 +1,1739 @@
+{
+ "cats": [
+  [
+   "kit",
+   "Jerseys"
+  ],
+  [
+   "shoes",
+   "Shoes"
+  ],
+  [
+   "hat",
+   "Hats"
+  ],
+  [
+   "face",
+   "Face"
+  ],
+  [
+   "back",
+   "Back"
+  ],
+  [
+   "pet",
+   "Pets"
+  ],
+  [
+   "hair",
+   "Hair"
+  ],
+  [
+   "dye",
+   "Colour"
+  ],
+  [
+   "gear",
+   "Gear"
+  ],
+  [
+   "aura",
+   "Auras"
+  ]
+ ],
+ "items": [
+  {
+   "id": "kit.home",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Home whites",
+   "price": 150,
+   "value": [
+    "#f4efe1",
+    "#c9c2ad",
+    "#1b1530"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.night",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Midnight",
+   "price": 150,
+   "value": [
+    "#1b1530",
+    "#0d0b14",
+    "#ffb000"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.teal",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Teal wave",
+   "price": 150,
+   "value": [
+    "#00a3ad",
+    "#00737a",
+    "#f4efe1"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.grape",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Grape",
+   "price": 150,
+   "value": [
+    "#5b2a86",
+    "#3e1c5e",
+    "#2de2e6"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.sunset",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Sunset",
+   "price": 150,
+   "value": [
+    "#f58426",
+    "#b85f17",
+    "#1d428a"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.red",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Fire engine",
+   "price": 150,
+   "value": [
+    "#ce1141",
+    "#8f0c2e",
+    "#f4efe1"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.forest",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Forest",
+   "price": 150,
+   "value": [
+    "#00853e",
+    "#005a2a",
+    "#fdb927"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.sky",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Sky",
+   "price": 150,
+   "value": [
+    "#5aaeff",
+    "#2f7fd1",
+    "#0b2240"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "kit.pink",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Bubblegum",
+   "price": 250,
+   "value": [
+    "#ff7ac0",
+    "#c23a78",
+    "#1b1530"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "kit.gold",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Gold rush",
+   "price": 250,
+   "value": [
+    "#fdb927",
+    "#c48c10",
+    "#552583"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "kit.volt",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Volt",
+   "price": 250,
+   "value": [
+    "#c6ff1a",
+    "#8fbf00",
+    "#1b1530"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "kit.pinstripes",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Pinstripes",
+   "price": 300,
+   "value": [
+    "#f4efe1",
+    "#c9c2ad",
+    "#1d428a"
+   ],
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-kit-pinstripes",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.chrome",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Chrome",
+   "price": 600,
+   "value": [
+    "#c9ced6",
+    "#8a949e",
+    "#1b1530",
+    "chrome"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "kit.lava",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Lava",
+   "price": 800,
+   "value": [
+    "#ff4500",
+    "#b32d00",
+    "#ffd84a",
+    "lava"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "kit.tiedye",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Tie-dye",
+   "price": 600,
+   "value": [
+    "#ff7ac0",
+    "#c23a78",
+    "#1b1530"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-kit-tiedye",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.lightning",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Lightning",
+   "price": 750,
+   "value": [
+    "#1b1530",
+    "#0d0b14",
+    "#ffd84a"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-kit-lightning",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.arcade",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Arcade rainbow",
+   "price": 1200,
+   "value": [
+    "#ff2bd6",
+    "#a3168b",
+    "#ffffff",
+    "arcade"
+   ],
+   "rarity": "legendary",
+   "level": 8
+  },
+  {
+   "id": "kit.flames",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Flame print",
+   "price": 1400,
+   "value": [
+    "#1b1530",
+    "#0d0b14",
+    "#ff8a1f"
+   ],
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-kit-flames",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.galaxy",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Galaxy",
+   "price": 0,
+   "value": [
+    "#2a1650",
+    "#160b30",
+    "#ffd84a"
+   ],
+   "rarity": "legendary",
+   "level": 8,
+   "reward": 12,
+   "art": "i-kit-galaxy",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.holo",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Holographic",
+   "price": 0,
+   "value": [
+    "#c9ced6",
+    "#8a949e",
+    "#1b1530"
+   ],
+   "rarity": "mythic",
+   "level": 12,
+   "reward": 25,
+   "art": "i-kit-holo",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.mission",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Mission jersey",
+   "price": 700,
+   "value": [
+    "#f4efe1",
+    "#c9c2ad",
+    "#1b1530"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "drop": "moonbase",
+   "art": "i-kit-mission",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.pizza",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Pizza print",
+   "price": 650,
+   "value": [
+    "#ffc24a",
+    "#e09b2d",
+    "#9e1b32"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "drop": "pizza",
+   "art": "i-kit-pizza",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.koi",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "Koi scales",
+   "price": 700,
+   "value": [
+    "#f4efe1",
+    "#d9d2c0",
+    "#e8362c"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "drop": "koi",
+   "art": "i-kit-koi",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "kit.vhs",
+   "cat": "kit",
+   "slot": "kit",
+   "name": "VHS stripes",
+   "price": 350,
+   "value": [
+    "#1b1530",
+    "#0d0b14",
+    "#f4efe1"
+   ],
+   "rarity": "rare",
+   "level": 3,
+   "drop": "tape",
+   "art": "i-kit-vhs",
+   "layer": "tc-l7"
+  },
+  {
+   "id": "shoes.white",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Triple white",
+   "price": 100,
+   "value": [
+    "#f4efe1",
+    "#f4efe1"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "shoes.black",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Blackout",
+   "price": 100,
+   "value": [
+    "#1b1530",
+    "#26262b"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "shoes.redblack",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Black and red",
+   "price": 120,
+   "value": [
+    "#1b1530",
+    "#ce1141"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "shoes.volt",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Volt",
+   "price": 120,
+   "value": [
+    "#c6ff1a",
+    "#1b1530"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "shoes.ice",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Ice",
+   "price": 120,
+   "value": [
+    "#bfe6ff",
+    "#5aaeff"
+   ],
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "shoes.gold",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Gold",
+   "price": 300,
+   "value": [
+    "#fdb927",
+    "#c48c10"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "shoes.bunny",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Bunny slippers",
+   "price": 300,
+   "value": [
+    "#f4efe1",
+    "#ff9ccf"
+   ],
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-shoes-bunny",
+   "layer": "tc-lf"
+  },
+  {
+   "id": "shoes.neon",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Neon kicks",
+   "price": 600,
+   "value": [
+    "#39ff14",
+    "#ff2bd6",
+    "neon"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "shoes.moon",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Moon boots",
+   "price": 650,
+   "value": [
+    "#f4efe1",
+    "#9aa0b4"
+   ],
+   "rarity": "epic",
+   "level": 5,
+   "drop": "moonbase",
+   "art": "i-shoes-moon",
+   "layer": "tc-lf"
+  },
+  {
+   "id": "shoes.rocket",
+   "cat": "shoes",
+   "slot": "shoes",
+   "name": "Rocket boots",
+   "price": 1500,
+   "value": [
+    "#c9ced6",
+    "#8a949e"
+   ],
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-shoes-rocket",
+   "layer": "tc-lf"
+  },
+  {
+   "id": "hat.snapback",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Team snapback",
+   "price": 80,
+   "value": null,
+   "rarity": "common",
+   "level": 1,
+   "art": "i-hat-snapback",
+   "layer": "tc-l8",
+   "top": 2
+  },
+  {
+   "id": "hat.beanie",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Team beanie",
+   "price": 120,
+   "value": null,
+   "rarity": "common",
+   "level": 1,
+   "art": "i-hat-beanie",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.party",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Party hat",
+   "price": 0,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "reward": 2,
+   "art": "i-hat-party",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.chef",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Chef's hat",
+   "price": 250,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-hat-chef",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.catears",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Cat ears",
+   "price": 260,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-hat-catears",
+   "layer": "tc-l8",
+   "top": 0,
+   "hair": true
+  },
+  {
+   "id": "hat.delivery",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Delivery cap",
+   "price": 300,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "drop": "pizza",
+   "art": "i-hat-delivery",
+   "layer": "tc-l8",
+   "top": 2
+  },
+  {
+   "id": "hat.headphones",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Headphones",
+   "price": 280,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "drop": "tape",
+   "art": "i-hat-headphones",
+   "layer": "tc-l8",
+   "top": 2,
+   "hair": true
+  },
+  {
+   "id": "hat.propeller",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Propeller beanie",
+   "price": 650,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-hat-propeller",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.wizard",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Wizard hat",
+   "price": 700,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-hat-wizard",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.viking",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Viking helmet",
+   "price": 0,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "reward": 8,
+   "art": "i-hat-viking",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.dinohood",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Dino hood",
+   "price": 800,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "drop": "dino",
+   "art": "i-hat-dinohood",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.crown",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Crown",
+   "price": 0,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "reward": 10,
+   "art": "i-hat-crown",
+   "layer": "tc-l8",
+   "top": 0
+  },
+  {
+   "id": "hat.astronaut",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Astronaut helmet",
+   "price": 1500,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "drop": "moonbase",
+   "art": "i-hat-astronaut",
+   "layer": "tc-l8",
+   "top": 2
+  },
+  {
+   "id": "hat.halo",
+   "cat": "hat",
+   "slot": "hat",
+   "name": "Halo",
+   "price": 0,
+   "value": null,
+   "rarity": "mythic",
+   "level": 12,
+   "reward": 30,
+   "art": "i-hat-halo",
+   "layer": "tc-l8",
+   "top": 0,
+   "hair": true
+  },
+  {
+   "id": "face.shades",
+   "cat": "face",
+   "slot": "face",
+   "name": "Shades",
+   "price": 120,
+   "value": true,
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "face.mustache",
+   "cat": "face",
+   "slot": "face",
+   "name": "Mustache",
+   "price": 90,
+   "value": null,
+   "rarity": "common",
+   "level": 1,
+   "art": "i-face-mustache",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "face.3d",
+   "cat": "face",
+   "slot": "face",
+   "name": "3D glasses",
+   "price": 220,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-face-3d",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "face.mask",
+   "cat": "face",
+   "slot": "face",
+   "name": "Hero mask",
+   "price": 240,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-face-mask",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "face.hearts",
+   "cat": "face",
+   "slot": "face",
+   "name": "Heart shades",
+   "price": 0,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "reward": 4,
+   "art": "i-face-hearts",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "face.monocle",
+   "cat": "face",
+   "slot": "face",
+   "name": "Monocle",
+   "price": 500,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-face-monocle",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "face.visor",
+   "cat": "face",
+   "slot": "face",
+   "name": "Cyber visor",
+   "price": 1300,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-face-visor",
+   "layer": "tc-l9"
+  },
+  {
+   "id": "back.herocape",
+   "cat": "back",
+   "slot": "back",
+   "name": "Hero cape",
+   "price": 350,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-back-herocape",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.dinotail",
+   "cat": "back",
+   "slot": "back",
+   "name": "Dino tail",
+   "price": 300,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "drop": "dino",
+   "art": "i-back-dinotail",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.cape",
+   "cat": "back",
+   "slot": "back",
+   "name": "Team cape",
+   "price": 0,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "reward": 5,
+   "art": "i-back-cape",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.boombox",
+   "cat": "back",
+   "slot": "back",
+   "name": "Boombox",
+   "price": 750,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "drop": "tape",
+   "art": "i-back-boombox",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.jetpack",
+   "cat": "back",
+   "slot": "back",
+   "name": "Jetpack",
+   "price": 1600,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "drop": "moonbase",
+   "art": "i-back-jetpack",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.dragonwings",
+   "cat": "back",
+   "slot": "back",
+   "name": "Dragon wings",
+   "price": 1800,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-back-dragonwings",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.plunger",
+   "cat": "back",
+   "slot": "back",
+   "name": "Golden plunger",
+   "price": 0,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "ach": "rock-bottom",
+   "art": "i-back-plunger",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "back.wings",
+   "cat": "back",
+   "slot": "back",
+   "name": "Angel wings",
+   "price": 0,
+   "value": null,
+   "rarity": "mythic",
+   "level": 12,
+   "reward": 15,
+   "art": "i-back-wings",
+   "layer": "tc-lb"
+  },
+  {
+   "id": "pet.pup",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Pixel pup",
+   "price": 0,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "reward": 3,
+   "art": "i-pet-pup",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.cat",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Alley cat",
+   "price": 350,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-pet-cat",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.slime",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Slime",
+   "price": 300,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-pet-slime",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.duck",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Rubber duck",
+   "price": 600,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "art": "i-pet-duck",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.slice",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Sir Slice",
+   "price": 700,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "drop": "pizza",
+   "art": "i-pet-slice",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.goat",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "The GOAT",
+   "price": 1400,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-pet-goat",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.koi",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Sky koi",
+   "price": 1200,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "drop": "koi",
+   "art": "i-pet-koi",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.dino",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Baby dino",
+   "price": 1500,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "drop": "dino",
+   "art": "i-pet-dino",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.dragon",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Mini dragon",
+   "price": 2000,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-pet-dragon",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "pet.phoenix",
+   "cat": "pet",
+   "slot": "pet",
+   "name": "Phoenix",
+   "price": 0,
+   "value": null,
+   "rarity": "mythic",
+   "level": 12,
+   "reward": 20,
+   "art": "i-pet-phoenix",
+   "layer": "tc-lp"
+  },
+  {
+   "id": "hair.crop",
+   "cat": "hair",
+   "slot": "hair",
+   "name": "Crop",
+   "price": 120,
+   "value": "crop",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "hair.hitop",
+   "cat": "hair",
+   "slot": "hair",
+   "name": "Hi-top",
+   "price": 150,
+   "value": "hitop",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "hair.afro",
+   "cat": "hair",
+   "slot": "hair",
+   "name": "Afro",
+   "price": 150,
+   "value": "afro",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "hair.bald",
+   "cat": "hair",
+   "slot": "hair",
+   "name": "Clean shave",
+   "price": 120,
+   "value": "bald",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "hair.band",
+   "cat": "hair",
+   "slot": "hair",
+   "name": "Crop and band",
+   "price": 120,
+   "value": "band",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.blond",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Bleach blond",
+   "price": 100,
+   "value": "#f2dc8a",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.red",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Fire red",
+   "price": 100,
+   "value": "#d2381f",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.blue",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Electric blue",
+   "price": 120,
+   "value": "#2f7fd1",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.pink",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Pink",
+   "price": 120,
+   "value": "#ff7ac0",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.mint",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Mint",
+   "price": 120,
+   "value": "#4fe0b0",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.purple",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Purple",
+   "price": 120,
+   "value": "#8b4fd6",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "dye.silver",
+   "cat": "dye",
+   "slot": "dye",
+   "name": "Silver",
+   "price": 150,
+   "value": "#c9ced6",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "gear.number",
+   "cat": "gear",
+   "slot": "number",
+   "name": "Your number",
+   "price": 100,
+   "value": null,
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "band.white",
+   "cat": "gear",
+   "slot": "band",
+   "name": "White headband",
+   "price": 80,
+   "value": "#ffffff",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "band.red",
+   "cat": "gear",
+   "slot": "band",
+   "name": "Red headband",
+   "price": 80,
+   "value": "#e8362c",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "band.teal",
+   "cat": "gear",
+   "slot": "band",
+   "name": "Teal headband",
+   "price": 80,
+   "value": "#2de2e6",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "band.gold",
+   "cat": "gear",
+   "slot": "band",
+   "name": "Gold headband",
+   "price": 120,
+   "value": "#fdb927",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "wrist.red",
+   "cat": "gear",
+   "slot": "wrist",
+   "name": "Red sweatbands",
+   "price": 60,
+   "value": "#e8362c",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "wrist.black",
+   "cat": "gear",
+   "slot": "wrist",
+   "name": "Black sweatbands",
+   "price": 60,
+   "value": "#1b1530",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "wrist.teal",
+   "cat": "gear",
+   "slot": "wrist",
+   "name": "Teal sweatbands",
+   "price": 60,
+   "value": "#2de2e6",
+   "rarity": "common",
+   "level": 1
+  },
+  {
+   "id": "gear.chain",
+   "cat": "gear",
+   "slot": "chain",
+   "name": "Gold chain",
+   "price": 250,
+   "value": "#ffd84a",
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "gear.champchain",
+   "cat": "gear",
+   "slot": "chain",
+   "name": "Champion's chain",
+   "price": 0,
+   "value": "#ffd84a",
+   "rarity": "legendary",
+   "level": 8,
+   "ach": "champion",
+   "art": "i-gear-champchain",
+   "layer": "tc-l5"
+  },
+  {
+   "id": "aura.gold",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Gold glow",
+   "price": 400,
+   "value": "gold",
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "aura.ice",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Ice glow",
+   "price": 400,
+   "value": "ice",
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "aura.hearts",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Hearts",
+   "price": 350,
+   "value": null,
+   "rarity": "rare",
+   "level": 3,
+   "art": "i-aura-hearts",
+   "layer": "tc-lx"
+  },
+  {
+   "id": "aura.zap",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Electric",
+   "price": 600,
+   "value": "zap",
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "aura.rainbow",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Rainbow glow",
+   "price": 800,
+   "value": "rainbow",
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "aura.sparkles",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Sparkles",
+   "price": 0,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "reward": 6,
+   "art": "i-aura-sparkles",
+   "layer": "tc-lx"
+  },
+  {
+   "id": "aura.notes",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Music notes",
+   "price": 650,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "drop": "tape",
+   "art": "i-aura-notes",
+   "layer": "tc-lx"
+  },
+  {
+   "id": "aura.lanterns",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Lanterns",
+   "price": 700,
+   "value": null,
+   "rarity": "epic",
+   "level": 5,
+   "drop": "koi",
+   "art": "i-aura-lanterns",
+   "layer": "tc-lx"
+  },
+  {
+   "id": "aura.confetti",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Confetti",
+   "price": 1300,
+   "value": null,
+   "rarity": "legendary",
+   "level": 8,
+   "art": "i-aura-confetti",
+   "layer": "tc-lx"
+  },
+  {
+   "id": "aura.cosmic",
+   "cat": "aura",
+   "slot": "aura",
+   "name": "Cosmic",
+   "price": 3000,
+   "value": null,
+   "rarity": "mythic",
+   "level": 12,
+   "art": "i-aura-cosmic",
+   "layer": "tc-lx"
+  }
+ ],
+ "rules": [
+  [
+   "Play the week",
+   20
+  ],
+  [
+   "Play it under a cloud (a 2nd loss in a row or more)",
+   10
+  ],
+  [
+   "Win",
+   80
+  ],
+  [
+   "Tie",
+   40
+  ],
+  [
+   "Hot hand: 2 wins in a row",
+   25
+  ],
+  [
+   "On fire: 3+ wins in a row",
+   50
+  ],
+  [
+   "Top score of the week",
+   25
+  ],
+  [
+   "Upset win (under 45% to win before the week)",
+   25
+  ]
+ ],
+ "rarity": {
+  "common": 1,
+  "rare": 3,
+  "epic": 5,
+  "legendary": 8,
+  "mythic": 12
+ },
+ "drops": [
+  {
+   "id": "moonbase",
+   "name": "Moon Base 9",
+   "blurb": "Mission-ready gear from the far side of the moon.",
+   "items": [
+    "kit.mission",
+    "shoes.moon",
+    "hat.astronaut",
+    "back.jetpack"
+   ]
+  },
+  {
+   "id": "pizza",
+   "name": "Pixel Pizza Co.",
+   "blurb": "Hot, fresh and delivered in 30 frames or less.",
+   "items": [
+    "kit.pizza",
+    "hat.delivery",
+    "pet.slice"
+   ]
+  },
+  {
+   "id": "koi",
+   "name": "Koi Garden",
+   "blurb": "Calm waters, glowing lanterns, a fish that flies.",
+   "items": [
+    "kit.koi",
+    "pet.koi",
+    "aura.lanterns"
+   ]
+  },
+  {
+   "id": "dino",
+   "name": "Dino Park",
+   "blurb": "Roar first, ask questions later.",
+   "items": [
+    "hat.dinohood",
+    "back.dinotail",
+    "pet.dino"
+   ]
+  },
+  {
+   "id": "tape",
+   "name": "Tape Deck Records",
+   "blurb": "Rewind to the mixtape era.",
+   "items": [
+    "kit.vhs",
+    "hat.headphones",
+    "back.boombox",
+    "aura.notes"
+   ]
+  }
+ ],
+ "levels": {
+  "xp": 40,
+  "coins": 20
+ },
+ "titles": [
+  [
+   1,
+   "Rookie"
+  ],
+  [
+   4,
+   "Starter"
+  ],
+  [
+   7,
+   "Captain"
+  ],
+  [
+   10,
+   "All-Star"
+  ],
+  [
+   15,
+   "MVP"
+  ],
+  [
+   20,
+   "Legend"
+  ],
+  [
+   30,
+   "Hall of Famer"
+  ]
+ ],
+ "rewards": [
+  [
+   2,
+   "hat.party"
+  ],
+  [
+   3,
+   "pet.pup"
+  ],
+  [
+   4,
+   "face.hearts"
+  ],
+  [
+   5,
+   "back.cape"
+  ],
+  [
+   6,
+   "aura.sparkles"
+  ],
+  [
+   8,
+   "hat.viking"
+  ],
+  [
+   10,
+   "hat.crown"
+  ],
+  [
+   12,
+   "kit.galaxy"
+  ],
+  [
+   15,
+   "back.wings"
+  ],
+  [
+   20,
+   "pet.phoenix"
+  ],
+  [
+   25,
+   "kit.holo"
+  ],
+  [
+   30,
+   "hat.halo"
+  ]
+ ],
+ "achievements": [
+  [
+   "tipoff",
+   "Tip-off",
+   "Play your first week",
+   50,
+   "play"
+  ],
+  [
+   "first-w",
+   "First W",
+   "Win a week",
+   100,
+   "play"
+  ],
+  [
+   "hot-hand",
+   "Hot hand",
+   "Win two weeks in a row",
+   100,
+   "play"
+  ],
+  [
+   "on-fire",
+   "On fire",
+   "Win three in a row",
+   200,
+   "play"
+  ],
+  [
+   "unstoppable",
+   "Unstoppable",
+   "Win five in a row",
+   400,
+   "play"
+  ],
+  [
+   "top-dog",
+   "Top dog",
+   "Post the league's top score in a week",
+   150,
+   "play"
+  ],
+  [
+   "giant-killer",
+   "Giant killer",
+   "Win a week as the underdog",
+   150,
+   "play"
+  ],
+  [
+   "bounce-back",
+   "Bounce back",
+   "Win right after two losses in a row",
+   100,
+   "play"
+  ],
+  [
+   "iron-man",
+   "Iron man",
+   "Play every week of a season",
+   300,
+   "season"
+  ],
+  [
+   "champion",
+   "Champion",
+   "Finish a season in 1st place (every title counts)",
+   1000,
+   "season"
+  ],
+  [
+   "podium",
+   "Podium",
+   "Finish a season in the top 3",
+   400,
+   "season"
+  ],
+  [
+   "rock-bottom",
+   "Rock bottom",
+   "Finish a season in last place (the plunger is yours)",
+   100,
+   "season"
+  ],
+  [
+   "veteran",
+   "Veteran",
+   "Play two seasons",
+   500,
+   "career"
+  ],
+  [
+   "franchise",
+   "Franchise player",
+   "Play five seasons",
+   1500,
+   "career"
+  ],
+  [
+   "wins-25",
+   "25 wins",
+   "Win 25 weeks in your career",
+   500,
+   "career"
+  ],
+  [
+   "wins-50",
+   "50 wins",
+   "Win 50 weeks in your career",
+   1000,
+   "career"
+  ],
+  [
+   "fresh-fit",
+   "Fresh fit",
+   "Buy your first item",
+   50,
+   "shop"
+  ],
+  [
+   "collector",
+   "Collector",
+   "Own 10 items",
+   150,
+   "shop"
+  ],
+  [
+   "closet",
+   "Walk-in closet",
+   "Own 25 items",
+   400,
+   "shop"
+  ],
+  [
+   "museum",
+   "Museum",
+   "Own 50 items",
+   1000,
+   "shop"
+  ],
+  [
+   "legendary",
+   "Legendary taste",
+   "Own a legendary item",
+   250,
+   "shop"
+  ],
+  [
+   "mythic",
+   "Mythic",
+   "Own a mythic item",
+   500,
+   "shop"
+  ],
+  [
+   "drop-day",
+   "Drop day",
+   "Complete a collab set",
+   300,
+   "shop"
+  ],
+  [
+   "loaded",
+   "Fully loaded",
+   "Wear something in 6 slots at once",
+   150,
+   "shop"
+  ]
+ ]
+}

@@ -89,6 +89,16 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
   before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, hair and its colour,
   shades, a headband, a chain, sweatbands, your own number and a glow. What you buy shows on your player all over
   the app (on the court: hair and shades). Coins are the same for everyone; what you buy is saved on your phone.
+- **Accounts** (once the accounts server is online): sign in with your ESPN team. There's no password: the app
+  shows a 4-letter code, you set it as your team's ESPN abbreviation for a minute (then change it back), and the
+  app checks ESPN. Your account belongs to your ESPN account, so it follows you to every future season. Your
+  profile has a level and an XP bar (every coin you earn is XP, plus achievements), a reward track (free items
+  at levels 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25 and 30) and 24 achievements. Each level pays coins. Everyone
+  sees what your player wears.
+- **The Shop** grades its 105 items common, rare, epic, legendary and mythic. The better grades unlock with your
+  level (rare at 3, epic at 5, legendary at 8, mythic at 12). Hats, face pieces, capes and wings, pets,
+  patterned and animated jerseys, rocket boots and particle auras join the jerseys and shoes. **Drops** are
+  collab sets from invented partners (Moon Base 9, Pixel Pizza Co., Koi Garden, Dino Park, Tape Deck Records).
 - **Sound**, like a 90s arcade basketball game: the dribble, the swish, the clank off the rim, slam dunks, the
   crowd, the referee's whistle and the final buzzer on the court; coins, the register and the trade and recap
   jingles everywhere else. Two tunes of the app's own ("Tip-off" and, in the Shop, "Pro shop") are off until

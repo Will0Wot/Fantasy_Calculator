@@ -104,6 +104,35 @@ npm run register
 
 Type `/odds` in your server to try it.
 
+## The phone app's accounts
+
+The same Worker answers the phone app under `/api/` (`src/accounts.js`): sign-in with an ESPN code, each
+account's level, coins, closet and achievements, and the outfit every phone dresses a team's player in. No
+password exists anywhere: to sign in, an owner sets their ESPN team abbreviation to a 4-letter code for a
+minute, and the Worker reads ESPN's public league data. Scores come from the snapshot and from
+`data/catalog.json` (the shop, written by `python -m tradecalc.shop`), both read from GitHub, so a new shop item
+or a new season needs no redeploy.
+
+It needs one Cloudflare KV store, once:
+
+```bash
+npx wrangler kv namespace create ACCOUNTS
+```
+
+Put the id it prints into `wrangler.toml` (`[[kv_namespaces]]`, binding `ACCOUNTS`), then `npm run deploy`, and
+set the Worker's address as `API_URL` in `tradecalc/mobile.py` (the phone app builds without accounts while it's
+empty). The signing secret is made on first use and kept in the store.
+
+To try it all on this computer, with a pretend ESPN whose abbreviations you change yourself:
+
+```bash
+node discord-bot/dev.mjs
+```
+
+```bash
+.venv/bin/python -m tradecalc.mobile --api http://127.0.0.1:8787
+```
+
 ## Changing things
 
 | To change | Edit | Then |
@@ -112,6 +141,8 @@ Type `/odds` in your server to try it.
 | A link to the app in the weekly post | `discord.app_url` in `tradecalc/config/league.yaml` | nothing |
 | How the bot answers | `src/bot.js` | `npm test`, then `npm run deploy` |
 | The commands themselves | `src/commands.js` | `npm run register` |
+| The shop, levels or achievements | `tradecalc/shop.py` (art: `tradecalc/shop_art.py`) | `python -m tradecalc.shop`, commit |
+| How accounts work | `src/accounts.js` | `npm test`, then `npm run deploy` |
 
 To preview the weekly post without sending it: `tradecalc discord --preview`.
 
@@ -124,3 +155,6 @@ To preview the weekly post without sending it: `tradecalc discord --preview`.
 - **Webhook URL:** anyone who has it can post in that channel. If it leaks, delete the webhook in Discord and make
   a new one.
 - **The snapshot is public,** like the repository: team names, records and projections, the same as the app shows.
+- **Accounts** keep each owner's ESPN member id (an id, not a password), gamer tag, items and scores in KV. A
+  session is a signed token on the phone; "Sign out everywhere" ends every one of them. KV's free plan allows
+  1,000 writes a day, plenty for a league.

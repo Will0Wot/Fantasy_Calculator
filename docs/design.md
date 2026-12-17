@@ -185,6 +185,27 @@ same seeds (the snapshot's `app` section).
   players step in, each throws a card listing what the other side gets, the cards cross with a spark, "TRADE!"
   lights up and both grin. Skip finishes every animation at once; with reduced motion the page starts at its
   end (each element's resting style is its final state).
+- **Accounts** (`discord-bot/src/accounts.js`, on the Discord bot's Worker under `/api/`, with a KV store) belong
+  to ESPN members, not teams, so they carry over seasons. Signing in has no password and no stored state: the
+  server returns a signed challenge (team, random nonce, 15-minute expiry) and the 4-letter code derived from
+  the nonce. The owner sets the team's ESPN abbreviation to the code, and the server reads ESPN's public `mTeam`
+  view. A match signs in as the team's `primaryOwner`. Because the code depends on the nonce, someone asking
+  for the same team gets a different code and can't ride on another person's change. A session is a signed
+  token (a year), cancelled by "sign out everywhere", which bumps a counter in the account. The server keeps
+  score from the snapshot and `discord-bot/data/catalog.json` (`shop.catalog()`; a test keeps the two equal):
+  - XP is every coin the member's teams ever earned plus achievement XP, and level n takes 40·n·(n−1).
+  - Each level pays 20 × the level in coins; levels and two achievements give items.
+  - Purchases are checked against level, wallet and ownership.
+  - One public "looks" document holds every team's outfit, which `app.js` dresses players in on every phone.
+
+  With `API_URL` empty, the app builds without accounts (purchases stay on the phone, no levels).
+- **Shop art** (`tradecalc/shop_art.py`): every hat, face piece, back piece, pet, patterned jersey, special
+  shoe and particle aura is a text grid placed on the 20 × 35 player (it may reach outside it: wings, pets),
+  painted as box-shadow pixels like the rest of the player. Several grids make a stepped flip-book.
+  - Layers, back to front: back piece (`tc-lb`, behind the body; pixels the body always covers aren't drawn),
+    body, pattern (`tc-l7`, only on the jersey's own cells), feet (`tc-lf`), hair (hidden under most hats),
+    face, face piece (`tc-l9`), hat (`tc-l8`), chain, number, aura (`tc-lx`), pet (`tc-lp`).
+  - The art is about 180 KB of CSS before compression, about 15 KB compressed.
 - **Sound** (`mobile/sound.js`, `window.TCSound`) is synthesized with Web Audio: pulse waves like an old
   console's sound chip (12.5%, 25%, 50%), a triangle bass and filtered hiss, so there are no recordings to
   download or license and every sound is original. Each effect schedules its own notes; the court reports its

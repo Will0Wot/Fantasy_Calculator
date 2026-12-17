@@ -9,7 +9,9 @@ sound, made in the phone: mobile/sound.js):
           the week's trades
   Table   the standings with the record each team was expected to have, and the season forecast
   Heat    the Heat check: every team as its pixel player, on fire or under a cloud
-  Shop    coins for wins and streaks (coins.py) buy your pixel player jerseys, shoes, hair and gear (shop.py)
+  Shop    coins for wins and streaks (coins.py) buy your pixel player's look: graded items, drops (shop.py);
+          with the accounts server (API_URL: discord-bot/src/accounts.js) you sign in with your ESPN team,
+          climb levels, earn achievements, and everyone sees your outfit
 Every team gets a recap of each finished week (its score, its best players, the coins it earned and any trade,
 played out at center court: recap.py), from the Game tab, a finished week's scores or the Shop.
 
@@ -37,6 +39,7 @@ DIST = SRC / "dist"
 SNAPSHOT = ROOT / "discord-bot" / "data" / "snapshot.json"
 FONT = ROOT / "tradecalc" / "static" / "tc-pixel.ttf"
 SITE_URL = "https://fun-fantasy-trades.streamlit.app"
+API_URL = "https://fantasy-odds-bot.fun-fantasy.workers.dev"   # the accounts server (discord-bot on Cloudflare); "" builds without accounts
 NIGHT = "#0d0b14"           # the top bar and the splash screen: the arena scoreboard's black, in both themes
 
 # The app's icon, 32 x 32: a ball bouncing over the hardwood, in the Heat check's night colours. The ball
@@ -187,7 +190,7 @@ def _src(name: str) -> str:
     return (SRC / name).read_text(encoding="utf-8")
 
 
-def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL) -> dict[str, int]:
+def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL, api: str = API_URL) -> dict[str, int]:
     """Write the site into `out`: the page, its styles and scripts, the court, the font, the icons, the manifest,
     the offline worker and the day's snapshot. Returns each file's size."""
     from tradecalc import shop
@@ -205,7 +208,7 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL)
         "court.js": livecourt.js().encode(),
         "app.js": (_src("app.js").replace("__ART__", json.dumps(art(), separators=(",", ":")))
                    .replace("__SHOP__", json.dumps(shop.catalog(), separators=(",", ":")))
-                   .replace("__SITE__", json.dumps(site_url))).encode(),
+                   .replace("__SITE__", json.dumps(site_url)).replace("__API__", json.dumps(api.rstrip("/")))).encode(),
         "tc-pixel.ttf": FONT.read_bytes(),
         "favicon.png": S.favicon(),
         "apple-touch-icon.png": icon(180),
@@ -238,8 +241,9 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Build the phone app (mobile/) into a folder GitHub Pages can serve.")
     ap.add_argument("--out", type=Path, default=DIST, help="where to write the site (default: mobile/dist)")
     ap.add_argument("--snapshot", type=Path, default=SNAPSHOT, help="the day's snapshot (tradecalc discord)")
+    ap.add_argument("--api", default=API_URL, help="the accounts server (default: the live one; '' for none)")
     a = ap.parse_args(argv)
-    sizes = build(a.out, a.snapshot)
+    sizes = build(a.out, a.snapshot, api=a.api)
     print(f"Built the phone app in {a.out}: {len(sizes)} files, {sum(sizes.values()) / 1024:,.0f} KB")
 
 
