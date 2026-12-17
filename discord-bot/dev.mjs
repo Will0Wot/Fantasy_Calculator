@@ -27,6 +27,7 @@ for (const t of snapshot().teams) abbrev[t.id] = t.name.replace(/[^A-Za-z]/g, ""
 const env = {
   ACCOUNTS: { get: async (k) => (store.has(k) ? store.get(k) : null), put: async (k, v) => { store.set(k, String(v)); } },
   SNAPSHOT_URL: base + "/dev/snapshot.json", CATALOG_URL: base + "/dev/catalog.json", ESPN_BASE: base + "/espn",
+  COMMISSIONER_TEAM: "1",
 };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization",
                "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };

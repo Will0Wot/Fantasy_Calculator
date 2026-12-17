@@ -235,7 +235,7 @@
     const el = $("#panel-game"), g = gameMatchup();
     S.gameGen++;
     if (g.a === null) {
-      el.innerHTML = '<div class="m-empty"><p>Pick your team to see your game.</p>' + (API && !S.acct ? '<button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button> ' : "") +
+      el.innerHTML = '<div class="m-empty"><p>Pick your team to see your game.</p>' + (API && !S.acct ? '<button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in</button> ' : "") +
         '<button class="m-btn' + (API ? "" : " m-btn-hi") + '" type="button" data-menu="pick">Pick a team</button></div>';
       return;
     }
@@ -610,8 +610,10 @@
   function renderShop() {
     const el = $("#panel-shop"), c = S.team === null ? null : closet(S.team);
     if (!c) {
-      el.innerHTML = API
-        ? '<div class="m-empty"><p>Sign in to shop: your coins, items and level live in your account, and everyone sees what your player wears.</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button></div>'
+      el.innerHTML = API && S.acct && !S.acct.linked
+        ? '<div class="m-empty"><p>Connect your account to your ESPN team to shop: your coins come from its games.</p><button class="m-btn m-btn-hi" type="button" data-act="account">Connect your team</button></div>'
+        : API
+        ? '<div class="m-empty"><p>Sign in to shop: your coins, items and level live in your account, and everyone sees what your player wears.</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in</button></div>'
         : '<div class="m-empty"><p>The shop is for teams: coins are earned by playing. Pick your team to spend its coins.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
       return;
     }
@@ -1076,8 +1078,9 @@
   }
 
   // ------------------------------------------------------------------------------------------ accounts
-  // Your account is your ESPN account's (discord-bot/src/accounts.js): to sign in you set your team's ESPN abbreviation
-  // to a code for a minute. It keeps your level, coins and closet from season to season; everyone sees your outfit.
+  // Your account is your ESPN account's (discord-bot/src/accounts.js): to sign in you enter your team's code from the
+  // commissioner (or, without one, set your team's ESPN abbreviation to a code for a minute). It keeps your level,
+  // coins and closet from season to season; everyone sees your outfit.
   async function api(path, body) {
     const headers = {}, tok = store.get("session", null);
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -1096,6 +1099,7 @@
   function signedOut() {                         // the server refused the session (or you signed out)
     store.set("session", null);
     S.acct = null;
+    S.codes = null;
     paintAcct();
     if (S.tab === "shop") renderShop(); else S.dirty.shop = true;
   }
@@ -1117,6 +1121,7 @@
     looksFromMe();
     paintAcct();
     celebrate();
+    if (me.commissioner && !S.codes) loadCodes();   // the commissioner's list of teams and their codes
     if (!$("#acct").hidden) renderAcct();
   }
 
@@ -1135,7 +1140,8 @@
     b.hidden = !API;
     if (!API) return;
     const a = S.acct;
-    b.innerHTML = a && a.team !== null ? face(a.team) + '<span class="m-acct-lv">' + a.level + "</span>" : '<span class="m-acct-in">Sign in</span>';
+    b.innerHTML = a && a.team !== null ? face(a.team) + '<span class="m-acct-lv">' + a.level + "</span>" :
+      '<span class="m-acct-in">' + (a ? "Connect" : "Sign in") + "</span>";
     b.setAttribute("aria-label", a ? "Your account: " + a.tag + ", level " + a.level : "Sign in");
   }
 
@@ -1148,34 +1154,142 @@
     renderAcct();
     $(".m-show-card", el).scrollTop = 0;
     $(".m-show-card", el).focus();
-    if (S.acct) api("/api/me").then(gotMe).catch(() => {});
+    if (S.acct) api("/api/me").then((me) => { S.codes = null; gotMe(me); }).catch(() => {});
   }
 
   function closeAcct() {
     const el = $("#acct");
     if (el.hidden) return false;
     clearTimeout(S.loginTimer);
+    S.codeShown = null;                          // a new code is shown once
+    S.codeSure = null;
     el.hidden = true;
     document.documentElement.classList.remove("m-lock");
     sfx("close");
     return true;
   }
 
-  function renderAcct() {
-    $("#acct-title").textContent = S.acct ? "Your account" : "Sign in with ESPN";
-    $("#acct-body").innerHTML = '<div class="m-show-body">' + (S.acct ? profile() : signIn()) + "</div>";
+  function renderAcct() {                        // signed out: sign in; signed in: connect the ESPN team, then the profile
+    const a = S.acct;
+    $("#acct-title").textContent = !a ? (S.auth && S.auth.mode === "up" ? "Create an account" : S.auth && S.auth.mode === "forgot" ? "Forgot password" : "Sign in")
+      : a.linked ? "Your account" : "Connect your ESPN team";
+    $("#acct-body").innerHTML = '<div class="m-show-body">' + (!a ? authForms() : a.linked ? profile() : connectEspn()) + "</div>";
   }
 
-  // ---- signing in
-  function signIn() {
-    const L = S.login || { step: "team" };
+  // ---- your account on this service: a username and a password (the phone stretches the password; it never leaves it)
+  async function stretch(user, password) {
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+    const salt = enc.encode("tc-account:" + ((espnInfo() || {}).league_id || "") + ":" + user.trim().toLowerCase());
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, base, 256);
+    return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function authForms() {                         // signed out: sign in, create an account, or reset a forgotten password
+    const A = S.auth || { mode: "in" }, busy = A.busy ? " disabled" : "";
+    const msg = A.msg ? '<p class="m-login-msg' + (A.good ? "" : " m-bad") + '" role="alert">' + esc(A.msg) + "</p>" : "";
+    const field = (id, label, type, auto, extra) => '<label class="m-field"><span>' + label + '</span><input id="' + id + '" type="' + type + '" autocomplete="' + auto +
+      '" autocapitalize="off" autocorrect="off" spellcheck="false"' + (extra || "") + "></label>";
+    if (A.mode === "up") {
+      return "<p>Make your account: a level, coins and an outfit everyone sees, kept from season to season. Then you'll connect it to your ESPN team.</p>" +
+        '<form class="m-auth" data-form="signup">' + field("au-user", "Username", "text", "username", ' maxlength="20" value="' + esc(A.user || "") + '"') +
+        field("au-pw", "Password (8 or more characters)", "password", "new-password", ' minlength="8"') + field("au-pw2", "The password again", "password", "new-password") +
+        '<button class="m-btn m-btn-hi" type="submit"' + busy + ">" + (A.busy ? "Making your account…" : "Create account") + "</button></form>" + msg +
+        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-auth="in">I have an account</button></div>';
+    }
+    if (A.mode === "forgot") {
+      if (A.ticket) {
+        return "<p>Your username is <b>" + esc(A.user) + "</b>. Choose a new password (every other phone will be signed out).</p>" +
+          '<form class="m-auth" data-form="reset2"><input type="text" autocomplete="username" value="' + esc(A.user) + '" hidden>' +
+          field("au-pw", "New password (8 or more characters)", "password", "new-password", ' minlength="8"') + field("au-pw2", "The new password again", "password", "new-password") +
+          '<button class="m-btn m-btn-hi" type="submit"' + busy + ">" + (A.busy ? "Saving…" : "Save the new password") + "</button></form>" + msg;
+      }
+      const teams = S.snap.teams.slice().sort((a, b) => a.name.localeCompare(b.name))
+        .map((t) => '<option value="' + t.id + '"' + (A.team === t.id ? " selected" : "") + ">" + esc(t.name) + "</option>").join("");
+      return "<p>Your team's code from the commissioner proves the account is yours.</p>" +
+        '<form class="m-auth" data-form="reset1"><label class="m-field"><span>Your team</span><select id="au-team">' + teams + "</select></label>" +
+        field("au-code", "Its code (three words)", "text", "off", ' placeholder="word-word-word"') +
+        '<button class="m-btn m-btn-hi" type="submit"' + busy + ">" + (A.busy ? "Checking…" : "Next") + "</button></form>" + msg +
+        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-auth="in">Back to sign in</button></div>';
+    }
+    return '<form class="m-auth" data-form="signin">' + field("au-user", "Username", "text", "username", ' maxlength="20" value="' + esc(A.user || "") + '"') +
+      field("au-pw", "Password", "password", "current-password") +
+      '<button class="m-btn m-btn-hi" type="submit"' + busy + ">" + (A.busy ? "Signing in…" : "Sign in") + "</button></form>" + msg +
+      '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-auth="up">Create an account</button>' +
+      '<button class="m-chip" type="button" data-auth="forgot">Forgot password?</button></div>' +
+      '<p class="m-small">New here? Create an account, then connect it to your ESPN team with the code the commissioner sends you.</p>';
+  }
+
+  const val = (id) => (($("#" + id) || {}).value || "");
+  function authFail(e) { Object.assign(S.auth, { busy: false, msg: e.message, good: false }); sfx("nope"); renderAcct(); }
+
+  async function doSignin() {
+    const user = val("au-user").trim(), pw = val("au-pw");
+    S.auth = { mode: "in", user, busy: true };
+    if (!user || !pw) { authFail(new Error("Enter your username and password")); return; }
+    renderAcct();
+    try { signedIn(await api("/api/signin", { user, key: await stretch(user, pw) })); } catch (e) { authFail(e); }
+  }
+
+  async function doSignup() {
+    const user = val("au-user").trim(), pw = val("au-pw"), pw2 = val("au-pw2");
+    S.auth = { mode: "up", user, busy: true };
+    if (!/^[A-Za-z0-9_.-]{3,20}$/.test(user)) { authFail(new Error("A username is 3 to 20 letters, numbers or . _ -")); return; }
+    if (pw.length < 8) { authFail(new Error("Use 8 or more characters for the password")); return; }
+    if (pw !== pw2) { authFail(new Error("The two passwords aren't the same")); return; }
+    renderAcct();
+    try { signedIn(await api("/api/signup", { user, key: await stretch(user, pw) })); } catch (e) { authFail(e); }
+  }
+
+  async function doReset(step) {                 // 1: the team's code gives back your username; 2: the new password
+    const A = S.auth || {};
+    if (step === 1) {
+      const team = +val("au-team"), code = val("au-code");
+      S.auth = { mode: "forgot", team, busy: true };
+      renderAcct();
+      try { const r = await api("/api/reset", { team, code }); S.auth = { mode: "forgot", team, user: r.user, ticket: r.ticket }; sfx("confirm"); renderAcct(); }
+      catch (e) { authFail(e); }
+      return;
+    }
+    const pw = val("au-pw"), pw2 = val("au-pw2");
+    Object.assign(A, { busy: true, msg: "" });
+    if (pw.length < 8) { authFail(new Error("Use 8 or more characters for the password")); return; }
+    if (pw !== pw2) { authFail(new Error("The two passwords aren't the same")); return; }
+    renderAcct();
+    try { signedIn(await api("/api/reset", { ticket: A.ticket, key: await stretch(A.user, pw) })); toast("New password saved"); } catch (e) { authFail(e); }
+  }
+
+  function signedIn(r) {                         // a session (signed up, signed in or reset): next, the profile or the ESPN team
+    store.set("session", r.token);
+    S.auth = null;
+    S.login = r.me.linked ? null : { step: "team" };
+    gotMe(r.me);
+    sfx(r.me.linked ? "whistle" : "confirm");
+    rerenderAll();
+    renderAcct();
+  }
+
+  // ---- connecting the account to its ESPN team: the team's code from the commissioner, or ESPN itself
+  function connectEspn() {
+    const L = S.login || { step: "team" }, a = S.acct;
     if (L.step === "team") {
-      const teams = S.snap.teams.slice().sort((a, b) => a.name.localeCompare(b.name)).map((t) =>
+      const teams = S.snap.teams.slice().sort((x, y) => x.name.localeCompare(y.name)).map((t) =>
         '<button class="m-team" type="button" data-login="' + t.id + '">' + face(t.id) + "<span>" + esc(t.name) + "</span></button>").join("");
-      return "<p>Your account is your ESPN account's: your level, coins and outfit stay with you from season to season, and everyone sees what your player wears. " +
-        "No password: you'll prove the team is yours by showing ESPN a short code.</p>" +
+      return "<p>Hi <b>" + esc(a.user) + "</b>! Connect your account to your ESPN team: your level, coins and outfit come from it, from season to season.</p>" +
         (L.err ? '<p class="m-login-msg m-bad" role="alert">' + esc(L.err) + "</p>" : "") +
-        '<div class="m-h"><span>Which team is yours?</span></div><div class="m-teams">' + teams + "</div>";
+        '<div class="m-h"><span>Which team is yours?</span></div><div class="m-teams">' + teams + "</div>" +
+        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-act="signout">Sign out</button></div>';
+    }
+    if (L.step === "code") {
+      return '<div class="m-h"><span>' + esc(L.name || "") + '</span><b>Team code</b></div>' +
+        "<p>Enter the code the commissioner sent you for this team: three words, like <b>rocket-maple-tiger</b>.</p>" +
+        '<form class="m-code-form" data-form="code"><input id="code-in" value="' + esc(L.typed || "") + '" placeholder="word-word-word" aria-label="Team code"' +
+        ' autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="m-btn m-btn-hi" type="submit"' +
+        (L.busy ? " disabled" : "") + ">" + (L.busy ? "Connecting…" : "Connect") + "</button></form>" +
+        (L.msg ? '<p class="m-login-msg m-bad" role="alert">' + esc(L.msg) + "</p>" : "") +
+        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-act="login-restart">Another team</button>' +
+        '<button class="m-chip" type="button" data-act="login-espn">No code? Prove it on ESPN instead</button>' +
+        '<button class="m-chip" type="button" data-act="signout">Sign out</button></div>';
     }
     const code = L.code || "";
     return '<div class="m-h"><span>' + esc(L.name || "") + '</span><b>Code for 15 minutes</b></div>' +
@@ -1184,46 +1298,58 @@
       '<ol class="m-steps"><li>Open your team, <b>' + esc(L.name || "") + "</b>, in the ESPN Fantasy app or on espn.com.</li>" +
       "<li>Go to its settings (<b>Edit team info</b>), set the <b>Abbreviation</b> to <b>" + esc(code) + "</b> and save.</li>" +
       "<li>Come back here and tap <b>Check ESPN</b>.</li></ol>" +
-      '<p class="m-small">Its abbreviation now: <b>' + esc(L.was || "none") + "</b>. Change it back once you're in.</p>" +
+      '<p class="m-small">Its abbreviation now: <b>' + esc(L.was || "none") + "</b>. Change it back once you're connected.</p>" +
       '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" data-act="login-check"' + (L.busy ? " disabled" : "") + ">" +
       (L.busy ? "Checking ESPN…" : L.tries ? "Check again" : "Check ESPN") + '</button><button class="m-btn" type="button" data-act="login-restart">Start over</button></div>' +
       (L.msg ? '<p class="m-login-msg' + (L.bad ? " m-bad" : "") + '" role="status">' + esc(L.msg) + "</p>" : "");
   }
 
-  async function loginStart(team) {
-    S.login = { step: "code", team, busy: false, tries: 0, name: name(team) };
+  function connected(me) {                       // the account now plays as its ESPN team
+    S.login = null;
+    gotMe(me);
+    S.welcome = true;                            // (after gotMe, which may draw the page once already)
+    sfx("whistle");
+    rerenderAll();
+    renderAcct();
+  }
+
+  async function linkWithCode() {
+    const L = S.login, el = $("#code-in");
+    if (!L || L.busy || !el) return;
+    L.typed = el.value;
+    L.busy = true;
+    renderAcct();
+    try { connected(await api("/api/link/code", { team: L.team, code: L.typed })); }
+    catch (e) { L.busy = false; L.msg = e.message; sfx("nope"); renderAcct(); const i = $("#code-in"); if (i) i.focus(); }
+  }
+
+  async function linkStart(team) {               // no code: prove it on ESPN instead
+    S.login = { step: "espn", team, busy: false, tries: 0, name: name(team) };
     renderAcct();
     try {
-      const r = await api("/api/login/start", { team });
+      const r = await api("/api/link/start", { team });
       Object.assign(S.login, { challenge: r.challenge, code: r.code, was: r.abbrev, name: r.name || name(team) });
       sfx("confirm");
     } catch (e) { S.login = { step: "team", err: "Couldn't start: " + e.message }; }
     renderAcct();
   }
 
-  async function loginCheck(auto) {
+  async function linkCheck(auto) {
     const L = S.login;
     if (!L || !L.challenge || L.busy) return;
     clearTimeout(S.loginTimer);
     L.busy = true;
     renderAcct();
     try {
-      const r = await api("/api/login/check", { challenge: L.challenge });
-      store.set("session", r.token);
-      S.login = null;
-      S.welcome = true;
-      gotMe(r.me);
-      sfx("whistle");
-      rerenderAll();
-      renderAcct();
+      connected(await api("/api/link/check", { challenge: L.challenge }));
       return;
     } catch (e) {
       L.busy = false;
       L.tries++;
       L.bad = e.status !== 409;
-      L.msg = e.status === 409 ? e.message + (L.tries < 10 ? " Checking again in a few seconds." : "") : e.message;
+      L.msg = e.status === 409 && !/another account/.test(e.message) ? e.message + (L.tries < 10 ? " Checking again in a few seconds." : "") : e.message;
       if (e.status === 410 || e.status === 400) { S.login = { step: "team", err: e.message }; renderAcct(); return; }
-      if (e.status === 409 && L.tries < 10 && !$("#acct").hidden) S.loginTimer = setTimeout(() => loginCheck(true), 12000);
+      if (e.status === 409 && !/another account/.test(e.message) && L.tries < 10 && !$("#acct").hidden) S.loginTimer = setTimeout(() => linkCheck(true), 12000);
       if (!auto) sfx("nope");
     }
     renderAcct();
@@ -1244,7 +1370,7 @@
 
   function profile() {
     const a = S.acct, t = a.team;
-    const welcome = S.welcome ? '<div class="m-banner m-welcome"><span>You\'re in! Level ' + a.level + " to start with" +
+    const welcome = S.welcome ? '<div class="m-banner m-welcome"><span>Connected to ' + esc(t !== null ? name(t) : "your team") + "! Level " + a.level + " to start with" +
       (Object.keys(a.ach).length ? " and " + Object.keys(a.ach).length + " achievements already" : "") + ".</span></div>" : "";
     S.welcome = false;
     const head = '<div class="m-prof">' + (t !== null ? '<div class="m-stage m-prof-stage"><div class="m-me">' + player(t, "happy") + "</div></div>" : "") +
@@ -1264,16 +1390,57 @@
       return '<li class="' + (when ? "m-got" : "") + '"><b>' + esc(nm + n) + "</b><small>" + esc(desc) + "</small><span>" + (when ? "✓ " : "") + "+" + n0(xp) + " XP</span></li>";
     }).join("");
     const done = Object.keys(a.ach).length;
+    const codes = a.commissioner ? '<div class="m-h"><span>Team sign-in codes</span><b>Commissioner</b></div>' + codesPanel() : "";
     const seasons = a.seasons.map((x) => "<li><span>" + esc(x.season) + "</span><span>" + esc(x.name || "") + "<small>" + esc([x.record, x.over && x.rank ? "finished #" + x.rank : "in progress"].filter(Boolean).join(" · ")) +
       "</small></span><b>+" + n0(x.coins) + "</b></li>").join("");
     return welcome + head + next + track +
       '<div class="m-h"><span>Achievements</span><b>' + done + " of " + (SHOP.achievements || []).length + '</b></div><ul class="m-achs">' + achs + "</ul>" +
       '<div class="m-h"><span>Seasons</span><b>Coins earned</b></div><ul class="m-seasons">' + seasons + "</ul>" +
       '<p class="m-note">XP is every coin your team earns, plus achievements. Each level pays ' + SHOP.levels.coins + " coins × the level; better grades unlock in the Shop as you climb.</p>" +
-      '<div class="m-h"><span>Account</span></div><p class="m-small">Linked to your ESPN account' + (a.since ? " since " + esc(md(a.since)) + " " + esc(a.since.slice(0, 4)) : "") +
+      codes + '<div class="m-h"><span>Account</span></div><p class="m-small">Signed in as <b>' + esc(a.user || "") + "</b>" +
+      (a.since ? ", since " + esc(md(a.since)) + " " + esc(a.since.slice(0, 4)) : "") + ". Connected to your ESPN team" + (t !== null ? ", " + esc(name(t)) : "") +
       ". Wardrobe, coins and level are kept on the server.</p>" +
       '<div class="m-row-btns"><button class="m-btn" type="button" data-act="to-shop2">Shop</button><button class="m-btn" type="button" data-act="signout">Sign out</button>' +
       '<button class="m-btn" type="button" data-act="signout-all">Sign out everywhere</button></div>';
+  }
+
+  function codesPanel() {                        // the commissioner's: which teams have a code, a new one for any
+    const shown = S.codeShown, list = S.codes;
+    const whose = (n) => n + (/s$/i.test(n) ? "'" : "'s");
+    const box = shown ? '<div class="m-code-new"><span class="m-lbl">' + esc(whose(name(shown.team))) + " new code (shown once: copy it now)</span>" +
+      '<b class="m-code-big">' + esc(shown.code) + '</b><div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" data-act="code-share">Share</button>' +
+      '<button class="m-btn" type="button" data-act="code-copy">Copy</button></div></div>' : "";
+    if (!list) return box + '<p class="m-small">Loading the teams…</p>';
+    return box + "<p class=\"m-small\">Send each owner their team's code privately. A new code replaces the old one (whoever is signed in stays signed in).</p>" +
+      '<ul class="m-codes">' + list.map((t) => "<li><span>" + esc(t.name) + "<small>" + (t.at ? "code made " + esc(md(t.at)) : "no code yet") + "</small></span>" +
+        '<button class="m-chip" type="button" data-newcode="' + t.id + '">' + (S.codeSure === t.id ? "Replace it?" : t.at ? "New code" : "Make code") + "</button></li>").join("") + "</ul>";
+  }
+
+  function loadCodes() { api("/api/admin/codes").then((r) => { S.codes = r.teams; if (!$("#acct").hidden) renderAcct(); }).catch(() => {}); }
+
+  async function newCode(team) {
+    if (S.codeBusy || !S.codes) return;          // one at a time (a double tap mustn't make two), once the list is in
+    const had = S.codes.find((t) => t.id === team && t.at);
+    if (had && S.codeSure !== team) { S.codeSure = team; renderAcct(); sfx("confirm"); return; }   // two taps to replace one
+    S.codeSure = null;
+    S.codeBusy = true;
+    try {
+      const r = await api("/api/admin/code", { team });
+      S.codeShown = { team: r.team, code: r.code };
+      sfx("coin");
+      loadCodes();
+    } catch (e) { toast(e.message); }
+    S.codeBusy = false;
+    renderAcct();
+  }
+
+  function shareCode(copyOnly) {
+    const c = S.codeShown;
+    if (!c) return;
+    const link = location.href.split("#")[0].split("?")[0];
+    const text = "Your " + S.snap.league + " sign-in code for " + name(c.team) + ": " + c.code + "\nOpen " + link + ", tap Sign in, pick your team and enter it.";
+    if (!copyOnly && navigator.share) { navigator.share({ text }).catch(() => {}); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(copyOnly ? c.code : text) : Promise.reject()).then(() => toast("Copied"), () => toast("The code: " + c.code));
   }
 
   async function saveTag() {
@@ -1369,10 +1536,11 @@
       '<button class="m-team" type="button" data-team="' + t.id + '" aria-pressed="' + (t.id === S.team) + '">' + face(t.id) + "<span>" + esc(t.name) + "</span></button>").join("");
     const a = S.acct;
     const you = a ? '<div class="m-h"><span>You</span></div><button class="m-team m-you" type="button" data-act="account">' + (a.team !== null ? face(a.team) : "") +
-      "<span><b>" + esc(a.tag) + "</b><small>Level " + a.level + " · " + esc(a.title) + (a.team !== null ? " · " + esc(name(a.team)) : "") + "</small></span></button>" : "";
-    const join = API && !a ? '<div class="m-signin"><p>' + (mode === "pick" ? "Sign in with your ESPN team for your own account: a level, coins and an outfit everyone sees, kept from season to season."
-      : "Sign in with your ESPN team: your level, coins and outfit, kept from season to season.") +
-      '</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button></div>' : "";
+      "<span><b>" + esc(a.tag) + "</b><small>" + (a.linked ? "Level " + a.level + " · " + esc(a.title) + (a.team !== null ? " · " + esc(name(a.team)) : "") :
+        esc(a.user) + " · connect your ESPN team") + "</small></span></button>" : "";
+    const join = API && !a ? '<div class="m-signin"><p>' + (mode === "pick" ? "Sign in or create your account: a level, coins and an outfit everyone sees, kept from season to season."
+      : "Sign in or create your account: your level, coins and outfit, kept from season to season.") +
+      '</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in</button></div>' : "";
     body.innerHTML = you + join +
       (mode === "pick" ? "<p>" + (API ? "Or just follow a team (or none) to look around:" : "Pick your team: the Game tab plays your matchup and your team is marked everywhere. You can change it here any time.") + "</p>" : "") +
       (a ? "" : '<div class="m-h"><span>' + (API ? "Follow a team" : "Your team") + '</span></div><div class="m-teams">' + teams +
@@ -1518,7 +1686,9 @@
       if (t.id === "menu-btn") { openMenu(); return; }
       if (t.id === "sync") { sfx("tap"); sync(); return; }
       if (t.id === "acct-btn") { openAcct(); return; }
-      if (t.dataset.login) { loginStart(+t.dataset.login); return; }
+      if (t.dataset.login) { S.login = { step: "code", team: +t.dataset.login, name: name(+t.dataset.login) }; renderAcct(); sfx("tap"); const i = $("#code-in"); if (i) i.focus(); return; }
+      if (t.dataset.newcode) { newCode(+t.dataset.newcode); return; }
+      if (t.dataset.auth) { S.auth = { mode: t.dataset.auth }; renderAcct(); sfx("tap"); const i = $("#au-user") || $("#au-code"); if (i) i.focus(); return; }
       if (t.id === "snd" && SND) { SND.set("on", !SND.prefs().on); paintSound(); toast(SND.prefs().on ? "Sound on" : "Sound off"); return; }
       if (t.dataset.snd && SND) { SND.set("on", t.dataset.snd === "1"); paintSound(); return; }
       if (t.dataset.music && SND) {
@@ -1576,14 +1746,17 @@
       else if (act === "to-shop2") { closeAcct(); show("shop", true); }
       else if (act === "signin" || act === "account") { if ($("#sheet").dataset.mode === "pick" || !$("#sheet").hidden) closeMenu(); openAcct(); }
       else if (act === "acct-close") closeAcct();
-      else if (act === "login-check") loginCheck(false);
+      else if (act === "login-check") linkCheck(false);
+      else if (act === "login-espn" && S.login) linkStart(S.login.team);
+      else if (act === "code-share") shareCode(false);
+      else if (act === "code-copy") shareCode(true);
       else if (act === "login-restart") { clearTimeout(S.loginTimer); S.login = null; renderAcct(); sfx("tap"); }
       else if (act === "login-copy" && S.login && S.login.code) {
         const c = S.login.code;
         (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast("Copied " + c), () => toast("Your code is " + c));
       }
       else if (act === "tag-edit") { S.editTag = true; renderAcct(); const i = $("#tag-in"); if (i) { i.focus(); i.select(); } }
-      else if (act === "signout") { signedOut(); S.login = null; renderAcct(); toast("Signed out on this phone"); }
+      else if (act === "signout") { signedOut(); S.login = null; S.auth = null; renderAcct(); toast("Signed out on this phone"); }
       else if (act === "signout-all") {
         api("/api/signout-all", {}).then(() => { signedOut(); renderAcct(); toast("Signed out everywhere"); }).catch((e) => toast(e.message));
       }
@@ -1598,6 +1771,11 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow() && !closeAcct()) closeMenu(); });
     document.addEventListener("submit", (e) => {
       if (e.target.dataset.form === "tag") { e.preventDefault(); saveTag(); }
+      if (e.target.dataset.form === "code") { e.preventDefault(); linkWithCode(); }
+      if (e.target.dataset.form === "signin") { e.preventDefault(); doSignin(); }
+      if (e.target.dataset.form === "signup") { e.preventDefault(); doSignup(); }
+      if (e.target.dataset.form === "reset1") { e.preventDefault(); doReset(1); }
+      if (e.target.dataset.form === "reset2") { e.preventDefault(); doReset(2); }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     window.addEventListener("online", () => { S.offline = false; tick(true); });

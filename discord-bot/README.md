@@ -106,10 +106,17 @@ Type `/odds` in your server to try it.
 
 ## The phone app's accounts
 
-The same Worker answers the phone app under `/api/` (`src/accounts.js`): sign-in with an ESPN code, each
-account's level, coins, closet and achievements, and the outfit every phone dresses a team's player in. No
-password exists anywhere: to sign in, an owner sets their ESPN team abbreviation to a 4-letter code for a
-minute, and the Worker reads ESPN's public league data. Scores come from the snapshot and from
+The same Worker answers the phone app under `/api/` (`src/accounts.js`): accounts, each account's level, coins,
+closet and achievements, and the outfit every phone dresses a team's player in. Everyone makes an account with
+a username and a password (the phone stretches the password; the Worker only ever sees and keeps a salted hash
+of that). Then they connect it to their ESPN team with the team's code, three words from the commissioner. Or,
+without one, they set their ESPN team abbreviation to a 4-letter code for a minute, which the Worker finds in
+ESPN's public league data. A forgotten password is reset with the team's code.
+
+Team codes: `node discord-bot/codes.mjs` makes one for every team that has none (`--team 4` for a new one for a
+team, `--all` for everyone). They're written to `discord-bot/.team-codes.txt`, which stays on your computer;
+Cloudflare only keeps their hashes. The commissioner (the owner of `COMMISSIONER_TEAM` in `wrangler.toml`) can
+also make a new code for any team from their profile in the app. A new code replaces the old one. Scores come from the snapshot and from
 `data/catalog.json` (the shop, written by `python -m tradecalc.shop`), both read from GitHub, so a new shop item
 or a new season needs no redeploy.
 

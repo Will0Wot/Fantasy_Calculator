@@ -1,12 +1,15 @@
 // The phone app's accounts (src/accounts.js) end to end, through the Worker: an in-memory KV, a fake ESPN whose
-// team abbreviations the tests change the way an owner would, and a small league's snapshot.
+// team abbreviations the tests change the way an owner would, and a small league's snapshot. Every account is a
+// username and password first, then connected to its ESPN team.
 // Run with `npm test` (Node 20+, no packages needed).
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import worker from "../src/worker.js";
-import { levelOf, playAchievements } from "../src/accounts.js";
+import { codeHash, levelOf, playAchievements } from "../src/accounts.js";
+import { WORDS, makeCode, normCode } from "../src/words.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url)));
 const ach = new Map(catalog.achievements.map((a) => [a[0], a[3]]));
@@ -65,15 +68,30 @@ async function call(e, path, body, token) {
   return { status: r.status, json: r.status === 204 ? null : await r.json(), headers: r.headers };
 }
 
-async function signIn(e, team) {                 // the whole dance: ask for a code, "set" it on ESPN, check
-  const start = await call(e, "/api/login/start", { team });
+const keyOf = (pw) => createHash("sha256").update(pw).digest("hex");   // what a phone sends (it stretches the password)
+
+async function account(e, user, pw = "password-" + user) {   // signed up, or signed in when the name is taken by this test
+  let r = await call(e, "/api/signup", { user, key: keyOf(pw) });
+  if (r.status === 409) r = await call(e, "/api/signin", { user, key: keyOf(pw) });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  return r.json;
+}
+
+async function linkEspn(e, token, team) {        // the dance: ask for a code, "set" it on ESPN, check
+  const start = await call(e, "/api/link/start", { team }, token);
   assert.equal(start.status, 200);
   const was = abbrev[team];
   abbrev[team] = start.json.code.toLowerCase();  // ESPN keeps whatever case the owner typed
-  const done = await call(e, "/api/login/check", { challenge: start.json.challenge });
+  const done = await call(e, "/api/link/check", { challenge: start.json.challenge }, token);
   abbrev[team] = was;
   assert.equal(done.status, 200, JSON.stringify(done.json));
   return done.json;
+}
+
+async function signIn(e, team) {                 // team's owner: their account (named after the team), connected to it
+  const user = snap.teams.find((t) => t.id === team).name;
+  const a = await account(e, user);
+  return a.me.team === team ? a : { token: a.token, me: await linkEspn(e, a.token, team) };
 }
 
 // ------------------------------------------------------------------------------------------ the tests
@@ -95,37 +113,101 @@ test("CORS: any page may ask, and the answers say so", async () => {
   assert.deepEqual(looks.json.teams, {});
 });
 
-test("signing in: the code has to show on ESPN, in any case, and only for the one who asked", async () => {
+test("accounts: a username and a password, which only the right key opens", async () => {
   const e = env();
-  const start = await call(e, "/api/login/start", { team: 1 });
+  const up = await call(e, "/api/signup", { user: "Dunk.Master", key: keyOf("hunter22") });
+  assert.equal(up.status, 200);
+  assert.equal(up.json.me.user, "Dunk.Master");
+  assert.equal(up.json.me.linked, false);
+  assert.equal(up.json.me.team, null);
+  assert.equal(up.json.me.tag, "Dunk.Master");
+  assert.equal((await call(e, "/api/signup", { user: "dunk.master", key: keyOf("x") })).status, 409);   // names ignore case
+  assert.equal((await call(e, "/api/signup", { user: "a b", key: keyOf("x") })).status, 400);
+  assert.equal((await call(e, "/api/signup", { user: "Swish", key: "hunter22" })).status, 400);   // never a raw password
+  assert.equal((await call(e, "/api/signin", { user: "Dunk.Master", key: keyOf("hunter23") })).status, 403);
+  assert.equal((await call(e, "/api/signin", { user: "Nobody", key: keyOf("hunter22") })).status, 403);
+  const back = await call(e, "/api/signin", { user: "DUNK.MASTER", key: keyOf("hunter22") });
+  assert.equal(back.status, 200);
+  assert.equal((await call(e, "/api/me", undefined, back.json.token)).json.user, "Dunk.Master");
+  const stored = [...e.ACCOUNTS.m.values()].join(" ");
+  assert.ok(!stored.includes("hunter22") && !stored.includes(keyOf("hunter22")));        // not the password, not the key
+});
+
+test("connecting to ESPN: the code has to show on ESPN, in any case, and only for the one who asked", async () => {
+  const e = env();
+  const mine = await account(e, "Owner1"), theirs = await account(e, "Sneaky");
+  const start = await call(e, "/api/link/start", { team: 1 }, mine.token);
   assert.match(start.json.code, /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
   assert.equal(start.json.abbrev, "ALP");
-  const early = await call(e, "/api/login/check", { challenge: start.json.challenge });
+  const early = await call(e, "/api/link/check", { challenge: start.json.challenge }, mine.token);
   assert.equal(early.status, 409);
   assert.equal(early.json.abbrev, "ALP");
 
-  const other = await call(e, "/api/login/start", { team: 1 });                // someone else asks for team 1 too
+  const other = await call(e, "/api/link/start", { team: 1 }, theirs.token);   // someone else asks for team 1 too
   assert.notEqual(other.json.code, start.json.code);
-  abbrev[1] = start.json.code.toLowerCase();                                  // the owner sets their code
-  assert.equal((await call(e, "/api/login/check", { challenge: other.json.challenge })).status, 409);   // the other can't use it
-  const ok = await call(e, "/api/login/check", { challenge: start.json.challenge });
+  abbrev[1] = start.json.code.toLowerCase();                                   // the owner sets their code
+  assert.equal((await call(e, "/api/link/check", { challenge: other.json.challenge }, theirs.token)).status, 409);
+  const ok = await call(e, "/api/link/check", { challenge: start.json.challenge }, mine.token);
   abbrev[1] = "ALP";
   assert.equal(ok.status, 200);
-  assert.equal(ok.json.me.team, 1);
-  assert.equal(ok.json.me.tag, "Alpha");
+  assert.equal(ok.json.team, 1);
+  assert.equal(ok.json.linked, true);
+  assert.equal(ok.json.user, "Owner1");
 
   const forged = start.json.challenge.replace(/^./, (c) => (c === "e" ? "f" : "e"));
-  assert.equal((await call(e, "/api/login/check", { challenge: forged })).status, 400);
-  assert.equal((await call(e, "/api/login/start", { team: 42 })).status, 404);
+  assert.equal((await call(e, "/api/link/check", { challenge: forged }, mine.token)).status, 400);
+  assert.equal((await call(e, "/api/link/start", { team: 42 }, mine.token)).status, 404);
+  assert.equal((await call(e, "/api/link/start", { team: 1 })).status, 401);                     // signed in first
+});
+
+test("one account per ESPN team: a second account can't take a connected team", async () => {
+  const store = kv(), e = env(store);
+  await giveCode(store, 1, "lemon-otter-swish");
+  const first = await account(e, "First");
+  assert.equal((await call(e, "/api/link/code", { team: 1, code: "lemon-otter-swish" }, first.token)).status, 200);
+  const second = await account(e, "Second");
+  const r = await call(e, "/api/link/code", { team: 1, code: "lemon-otter-swish" }, second.token);
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /another account/);
+});
+
+test("a forgotten password: the team's code sets a new one and signs every other phone out", async () => {
+  const store = kv(), e = env(store);
+  await giveCode(store, 2, "rocket-maple-tiger");
+  const a = await account(e, "Forgetful", "old-password");
+  await call(e, "/api/link/code", { team: 2, code: "rocket-maple-tiger" }, a.token);
+  assert.equal((await call(e, "/api/reset", { team: 2, code: "rocket-maple-lion" })).status, 403);
+  const who = await call(e, "/api/reset", { team: 2, code: "Rocket Maple Tiger" });            // 1: the code gives the username
+  assert.equal(who.status, 200);
+  assert.equal(who.json.user, "Forgetful");
+  assert.equal((await call(e, "/api/reset", { ticket: who.json.ticket + "x", key: keyOf("new-password") })).status, 410);
+  const r = await call(e, "/api/reset", { ticket: who.json.ticket, key: keyOf("new-password") });  // 2: the new password
+  assert.equal(r.status, 200);
+  assert.equal(r.json.me.user, "Forgetful");
+  assert.equal((await call(e, "/api/me", undefined, a.token)).status, 401);                     // the old session ended
+  assert.equal((await call(e, "/api/signin", { user: "Forgetful", key: keyOf("old-password") })).status, 403);
+  assert.equal((await call(e, "/api/signin", { user: "Forgetful", key: keyOf("new-password") })).status, 200);
+  await giveCode(store, 3, "lime-crab-dunk");
+  assert.equal((await call(e, "/api/reset", { team: 3, code: "lime-crab-dunk" })).status, 404);   // nobody's yet
+});
+
+test("one outfit per team on the public list, whatever was there before", async () => {
+  const store = kv(), e = env(store);
+  await store.put("looks:999", JSON.stringify({ "{M-1}": { team: 1, season: "2026-27", on: {}, num: null, tag: "Old", lvl: 1 } }));
+  await signIn(e, 1);
+  const L = JSON.parse(await store.get("looks:999"));
+  assert.equal(Object.values(L).filter((x) => x.team === 1).length, 1);
+  assert.equal((await call(e, "/api/looks")).json.teams[1].tag, "Alpha");
 });
 
 test("an old code expires", async () => {
   const e = env();
-  const start = await call(e, "/api/login/start", { team: 2 });
+  const a = await account(e, "Slowpoke");
+  const start = await call(e, "/api/link/start", { team: 2 }, a.token);
   const now = Date.now;
   Date.now = () => now() + 16 * 60e3;
   try {
-    assert.equal((await call(e, "/api/login/check", { challenge: start.json.challenge })).status, 410);
+    assert.equal((await call(e, "/api/link/check", { challenge: start.json.challenge }, a.token)).status, 410);
   } finally {
     Date.now = now;
   }
@@ -258,4 +340,65 @@ test("without a KV store, the API says accounts aren't on yet", async () => {
   const r = await worker.fetch(new Request("https://bot.test/api/looks"), { SNAPSHOT_URL: "https://data.test/x/snapshot.json" });
   assert.equal(r.status, 503);
   assert.ok(espnCalls > 0);
+});
+
+// ------------------------------------------------------------------------------------------ team codes
+async function giveCode(store, team, code) {     // what codes.mjs does: the hash, into KV
+  const doc = JSON.parse((await store.get("codes:999")) || "{}");
+  doc[team] = { hash: await codeHash("999", team, code), at: "2026-12-17" };
+  await store.put("codes:999", JSON.stringify(doc));
+}
+
+test("codes: three of 512 words, read however they're typed", () => {
+  assert.equal(WORDS.length, 512);
+  assert.equal(new Set(WORDS).size, 512);
+  assert.ok(WORDS.every((w) => /^[a-z]{3,7}$/.test(w)));
+  assert.match(makeCode(), /^[a-z]+-[a-z]+-[a-z]+$/);
+  assert.equal(normCode("  Rocket MAPLE  tiger "), "rocket-maple-tiger");
+  assert.equal(normCode("rocket_maple-tiger!"), "rocket-maple-tiger");
+});
+
+test("connecting with a team code: the right one, typed any way, and nothing else", async () => {
+  const store = kv(), e = env(store);
+  await giveCode(store, 2, "rocket-maple-tiger");
+  const a = await account(e, "Beta Owner".replace(" ", "_"));
+  const link = (team, code) => call(e, "/api/link/code", { team, code }, a.token);
+  assert.equal((await link(2, "rocket-maple-lion")).status, 403);
+  assert.equal((await link(3, "rocket-maple-tiger")).status, 404);                      // that team has no code yet
+  assert.equal((await link(2, "rocket")).status, 400);
+  const ok = await link(2, " Rocket Maple TIGER ");
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.team, 2);
+  assert.equal(ok.json.linked, true);
+  assert.ok(!(await store.get("codes:999")).includes("rocket"));                        // only the hash is kept
+});
+
+test("wrong guesses are limited", async () => {
+  const store = kv(), e = env(store);
+  await giveCode(store, 1, "lemon-otter-swish");
+  const a = await account(e, "Guesser");
+  let last;
+  for (let i = 0; i < 12; i++) last = await call(e, "/api/link/code", { team: 1, code: "lemon-otter-" + WORDS[i] }, a.token);
+  assert.equal(last.status, 429);
+});
+
+test("the commissioner's tools: every team's code status, a new code that replaces the old", async () => {
+  const store = kv(), e = { ...env(store), COMMISSIONER_TEAM: "1" };
+  const boss = await signIn(e, 1);
+  assert.equal(boss.me.commissioner, true);
+  const list = await call(e, "/api/admin/codes", undefined, boss.token);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.json.teams.map((t) => [t.id, t.at]), [[1, null], [2, null], [3, null]]);
+  const first = (await call(e, "/api/admin/code", { team: 2 }, boss.token)).json.code;
+  const second = (await call(e, "/api/admin/code", { team: 2 }, boss.token)).json.code;
+  assert.match(second, /^[a-z]+-[a-z]+-[a-z]+$/);
+  assert.notEqual(first, second);
+  const owner = await account(e, "TeamTwo");
+  assert.equal((await call(e, "/api/link/code", { team: 2, code: first }, owner.token)).status, 403);  // the old one stopped working
+  const two = await call(e, "/api/link/code", { team: 2, code: second }, owner.token);
+  assert.equal(two.status, 200);
+  assert.equal(two.json.commissioner, undefined);
+  assert.equal((await call(e, "/api/admin/codes", undefined, owner.token)).status, 403);             // owners aren't commissioners
+  assert.equal((await call(e, "/api/admin/code", { team: 1 }, owner.token)).status, 403);
+  assert.ok((await call(e, "/api/admin/codes", undefined, boss.token)).json.teams.find((t) => t.id === 2).at);
 });
