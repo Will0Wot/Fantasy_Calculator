@@ -185,10 +185,21 @@ same seeds (the snapshot's `app` section).
   players step in, each throws a card listing what the other side gets, the cards cross with a spark, "TRADE!"
   lights up and both grin. Skip finishes every animation at once; with reduced motion the page starts at its
   end (each element's resting style is its final state).
-- **Accounts** (`discord-bot/src/accounts.js`, on the Discord bot's Worker under `/api/`, with a KV store) belong
-  to ESPN members, not teams, so they carry over seasons. Signing in has no password and no stored state: the
-  server returns a signed challenge (team, random nonce, 15-minute expiry) and the 4-letter code derived from
-  the nonce. The owner sets the team's ESPN abbreviation to the code, and the server reads ESPN's public `mTeam`
+- **Accounts** (`discord-bot/src/accounts.js`, on the Discord bot's Worker under `/api/`, with a KV store) are the
+  service's own: a username and a password.
+  - **Passwords:** the phone stretches the password with PBKDF2-SHA256 (210,000 rounds, salted with the league
+    and the username) and sends only that key. The server keeps a randomly salted SHA-256 of it, so the slow
+    work stays off the Worker's few milliseconds of CPU, and the password never leaves the phone.
+  - **Connecting ESPN:** each account is connected once to the ESPN member who owns a team; levels, coins and
+    the closet come from that, so they carry over seasons. There's one account per member.
+  - **Team codes:** three of 512 words (`src/words.js`) for each team, made by the commissioner with
+    `discord-bot/codes.mjs` or in their profile. Only a SHA-256 of league, team and code is kept, and wrong
+    guesses are rate-limited per address and per team. The commissioner is whoever's account is connected to
+    `COMMISSIONER_TEAM`.
+  - **The ESPN backup:** no stored state. The server returns a signed challenge (team, random nonce, 15-minute
+    expiry) and the 4-letter code derived from the nonce.
+  - **A forgotten password:** reset with the team's code, in two steps. The code gives back the username and a
+    15-minute ticket, then the new key goes in, and every other session ends. The owner sets the team's ESPN abbreviation to the code, and the server reads ESPN's public `mTeam`
   view. A match signs in as the team's `primaryOwner`. Because the code depends on the nonce, someone asking
   for the same team gets a different code and can't ride on another person's change. A session is a signed
   token (a year), cancelled by "sign out everywhere", which bumps a counter in the account. The server keeps

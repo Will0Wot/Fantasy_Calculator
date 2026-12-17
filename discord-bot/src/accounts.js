@@ -1,17 +1,26 @@
 // The phone app's accounts (mobile/app.js calls these under /api/; see docs/design.md, "Accounts").
 //
-// An account belongs to an ESPN member, so it follows its owner from season to season and team to team. Signing
-// in proves a team is yours without a password: the app asks for a code (login/start), you set your team's
-// abbreviation on ESPN to it for a minute, and login/check reads ESPN's public league data and finds it there.
-// The code comes from a random nonce inside a signed challenge, so it is different for everyone who asks: only the
-// person who asked can use the abbreviation they set. A session is a signed token kept on the phone for a year;
-// "sign out everywhere" bumps a counter in the account that every older token carries.
+// Everyone has their own account on this service: a username and a password (signup, signin). The password never
+// reaches the server: the phone stretches it (PBKDF2, 210,000 rounds, salted with the league and the username) and
+// sends that key, of which the server keeps a salted SHA-256, so the work happens on the phone, not in the Worker's
+// few milliseconds of CPU. An account is then connected to its ESPN team once, and that's what levels, coins and the
+// closet come from (the ESPN member, so it carries over seasons and teams). Two ways to prove the team is yours:
+//   - its code (link/code): the commissioner makes one per team (codes.mjs, or the commissioner's tools in the app:
+//     admin/codes, admin/code) and sends it to the owner; only its SHA-256 is kept. Wrong guesses are limited.
+//   - ESPN (link/start, link/check): the app asks for a code, you set your team's abbreviation on ESPN to it for a
+//     minute, and link/check reads ESPN's public league data and finds it there. The code comes from a random nonce
+//     inside a signed challenge, so it is different for everyone who asks.
+// A forgotten password is reset with the team's code (reset). One account per ESPN member. A session is a signed
+// token kept on the phone for a year; "sign out everywhere" (and a reset) bumps a counter every older token carries.
+// The commissioner is whoever's account is connected to COMMISSIONER_TEAM (wrangler.toml).
 //
 // Scores are worked out from the morning snapshot (SNAPSHOT_URL) and the shop's catalog (CATALOG_URL, next to
 // it), both read from GitHub, so new items or a new season need no redeploy: XP is every coin the member's teams
 // ever earned plus achievement XP, a level takes catalog.levels.xp·n·(n-1) XP, each new level pays coins, and
 // levels and achievements hand out free items. Kept in KV (binding ACCOUNTS): one document per account, one
 // with every team's outfit (what the app dresses players in), and the signing secret.
+
+import { makeCode, normCode } from "./words.js";
 
 const DAY = 86400e3;
 const CHALLENGE_MS = 15 * 60e3;
@@ -92,7 +101,19 @@ async function espnTeams(ctx, fresh) {           // the league's teams as ESPN h
   }));
 }
 
-const acctKey = (ctx, member) => "acct:" + ctx.league + ":" + member;
+const acctKey = (ctx, uid) => "acct:" + ctx.league + ":" + uid;
+const userKey = (ctx, user) => "user:" + ctx.league + ":" + String(user).toLowerCase();   // username -> account
+const memberKey = (ctx, member) => "member:" + ctx.league + ":" + member;               // ESPN member -> account
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const USER = /^[A-Za-z0-9_.-]{3,20}$/, KEY = /^[0-9a-f]{64}$/;
+const codesKey = (ctx) => "codes:" + ctx.league;          // { team: { hash, at } }: each team's sign-in code, hashed
+export async function codeHash(league, team, code) {     // codes.mjs makes the same with node's crypto
+  const d = await crypto.subtle.digest("SHA-256", enc.encode(league + ":" + team + ":" + normCode(code)));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 const looksKey = (ctx) => "looks:" + ctx.league;
 async function getJson(env, key) { const v = await env.ACCOUNTS.get(key); return v ? JSON.parse(v) : null; }
 async function putJson(env, key, v) { await env.ACCOUNTS.put(key, JSON.stringify(v)); }
@@ -219,35 +240,43 @@ function view(ctx, doc, team, fresh) {           // what the app shows: the prof
   const next = (cat.rewards || []).find(([lvl]) => lvl > sc.level) || null;
   const seasons = Object.entries(doc.seasons || {}).sort(([a], [b]) => (a < b ? 1 : -1)).map(([season, s]) => ({ season, ...s }));
   return {
-    id: doc.uid, tag: doc.tag, team: team === undefined ? null : team, season: ctx.season, since: doc.created,
+    id: doc.uid, user: doc.user, linked: !!doc.member, tag: doc.tag, team: team === undefined ? null : team, season: ctx.season, since: doc.created,
+    commissioner: isCommissioner(ctx, doc) || undefined,
     level: sc.level, title: title ? title[1] : "", xp: sc.xp, xpFrom: per * sc.level * (sc.level - 1), xpTo: per * (sc.level + 1) * sc.level,
     next, wallet: sc.wallet, coins: { earned: sc.earned, spent: sc.spent, career: sc.career, levels: sc.levels },
     own: doc.own, on: doc.on || {}, num: doc.num || null, ach: doc.ach || {}, titles: sc.titles, seasons, fresh: fresh || { ach: [], items: [] },
   };
 }
 
+function isCommissioner(ctx, doc) {             // the owner of the commissioner's team, this season
+  const t = Number(ctx.env.COMMISSIONER_TEAM);
+  return !!t && (doc.teams || {})[ctx.season] === t;
+}
+
 async function syncLooks(ctx, doc, team, level) {   // the public document every phone dresses players from
-  const L = (await getJson(ctx.env, looksKey(ctx))) || {};
+  const L = (await getJson(ctx.env, looksKey(ctx))) || {}, before = JSON.stringify(L);
   const entry = team === null || team === undefined ? null :
     { team, season: ctx.season, on: doc.on || {}, num: doc.num || null, tag: doc.tag, lvl: level };
-  if (JSON.stringify(L[doc.member] || null) === JSON.stringify(entry)) return;
-  if (entry) L[doc.member] = entry;
-  else delete L[doc.member];
-  await putJson(ctx.env, looksKey(ctx), L);
+  for (const [k, e] of Object.entries(L)) {      // one entry per team: an older account's (or an older scheme's) goes
+    if (k !== doc.uid && entry && e.team === entry.team && e.season === entry.season) delete L[k];
+  }
+  if (entry) L[doc.uid] = entry;
+  else delete L[doc.uid];
+  if (JSON.stringify(L) !== before) await putJson(ctx.env, looksKey(ctx), L);
 }
 
 async function refresh(ctx, doc, save) {         // the account brought up to date (and saved when anything changed)
   const before = JSON.stringify(doc);
-  if ((doc.teams || {})[ctx.season] === undefined) {   // a new season: which team is this member's now?
+  if (doc.member && (doc.teams || {})[ctx.season] === undefined) {   // a new season: which team is this member's now?
     const teams = await espnTeams(ctx, false).catch(() => null);
     if (teams) {
       const t = teams.find((x) => x.owner === doc.member || x.owners.includes(doc.member));
       doc.teams = { ...(doc.teams || {}), [ctx.season]: t ? t.id : null };
     }
   }
-  const team = (doc.teams || {})[ctx.season];
+  const team = doc.member ? (doc.teams || {})[ctx.season] : null;
   const fresh = progress(doc, ctx.snap, ctx.cat, team, today(ctx));
-  if (save || JSON.stringify(doc) !== before) await putJson(ctx.env, acctKey(ctx, doc.member), doc);
+  if (save || JSON.stringify(doc) !== before) await putJson(ctx.env, acctKey(ctx, doc.uid), doc);
   const v = view(ctx, doc, team, fresh);
   await syncLooks(ctx, doc, team, v.level);
   return v;
@@ -264,9 +293,9 @@ function limited(request, kind, max) {
   return list.length > max;
 }
 
-async function freeTag(ctx, wanted, member) {    // a gamer tag nobody else in the league has
+async function freeTag(ctx, wanted, uid) {       // a gamer tag nobody else in the league has
   const taken = new Set(Object.entries((await getJson(ctx.env, looksKey(ctx))) || {})
-    .filter(([m]) => m !== member).map(([, e]) => String(e.tag || "").toLowerCase()));
+    .filter(([k]) => k !== uid).map(([, e]) => String(e.tag || "").toLowerCase()));
   let base = String(wanted || "Player").replace(/[^\p{L}\p{N} _.'!-]/gu, "").replace(/\s+/g, " ").trim();
   if (base.length > 20) base = base.slice(0, 21).replace(/\s+\S*$/, "").trim().slice(0, 20);   // whole words when it can
   if (base.length < 3) base = "Player";
@@ -277,7 +306,71 @@ async function freeTag(ctx, wanted, member) {    // a gamer tag nobody else in t
   return base;
 }
 
-async function loginStart(ctx, body, request) {
+async function issue(ctx, doc) {                 // a session for this account, and the account as the app shows it
+  const token = await sign(ctx.key, { k: "s", u: doc.uid, l: ctx.league, g: doc.gen || 1, i: Date.now() });
+  return json({ token, me: await refresh(ctx, doc, true) });
+}
+
+async function setPassword(doc, key) {
+  const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  doc.pw = { s: salt, h: await sha256(salt + ":" + key) };
+}
+
+async function signup(ctx, body, request) {
+  if (limited(request, "signup", 10)) return fail(429, "Too many new accounts from here: wait ten minutes");
+  const user = String(body.user || "").trim(), key = String(body.key || "");
+  if (!USER.test(user)) return fail(400, "A username is 3 to 20 letters, numbers or . _ -");
+  if (!KEY.test(key)) return fail(400, "That password didn't come through: try again");
+  if (await ctx.env.ACCOUNTS.get(userKey(ctx, user))) return fail(409, "That username is taken");
+  const doc = { v: 2, uid: b64u(crypto.getRandomValues(new Uint8Array(9))), user, member: null, tag: await freeTag(ctx, user, null),
+                created: today(ctx), gen: 1, teams: {}, own: [], on: {}, num: null, spent: 0, ach: {}, seasons: {}, rewards: [] };
+  await setPassword(doc, key);
+  await ctx.env.ACCOUNTS.put(userKey(ctx, user), doc.uid);
+  return issue(ctx, doc);
+}
+
+async function signin(ctx, body, request) {
+  const user = String(body.user || "").trim(), key = String(body.key || "");
+  if (limited(request, "signin", 30) || limited(request, "signin:" + user.toLowerCase(), 10)) return fail(429, "Too many tries: wait ten minutes");
+  const uid = USER.test(user) && KEY.test(key) ? await ctx.env.ACCOUNTS.get(userKey(ctx, user)) : null;
+  const doc = uid ? await getJson(ctx.env, acctKey(ctx, uid)) : null;
+  if (!doc || !doc.pw || doc.pw.h !== (await sha256(doc.pw.s + ":" + key))) return fail(403, "That username and password don't match");
+  return issue(ctx, doc);
+}
+
+async function teamByCode(ctx, body, request) {  // the team whose commissioner-made code this is (or an answer saying why not)
+  const team = Number(body.team), code = normCode(body.code);
+  if (limited(request, "code", 20) || limited(request, "code:" + team, 10)) return fail(429, "Too many tries: wait ten minutes and try again");
+  if (!/^[a-z]+(-[a-z]+){2}$/.test(code)) return fail(400, "A team code is three words, like rocket-maple-tiger");
+  const codes = (await getJson(ctx.env, codesKey(ctx))) || {};
+  if (!codes[team]) return fail(404, "That team has no code yet: ask the commissioner for one");
+  if (codes[team].hash !== (await codeHash(ctx.league, team, code))) return fail(403, "That's not the code for that team. Check it with the commissioner.");
+  const t = (await espnTeams(ctx, false)).find((x) => x.id === team);
+  if (!t) return fail(404, "That team isn't in the league");
+  if (!t.owner) return fail(409, "ESPN doesn't list an owner for that team");
+  return t;
+}
+
+async function connect(ctx, doc, t) {            // this account is team t's ESPN owner's from now on
+  const other = await ctx.env.ACCOUNTS.get(memberKey(ctx, t.owner));
+  if (other && other !== doc.uid) {
+    return fail(409, "That team is connected to another account already. Sign in to that one (forgot its password? reset it with the team's code).");
+  }
+  if (doc.member && doc.member !== t.owner && (await ctx.env.ACCOUNTS.get(memberKey(ctx, doc.member))) === doc.uid) {
+    await ctx.env.ACCOUNTS.put(memberKey(ctx, doc.member), "");                         // switching teams: the old link goes
+  }
+  doc.member = t.owner;
+  doc.teams = { ...(doc.teams || {}), [ctx.season]: t.id };
+  await ctx.env.ACCOUNTS.put(memberKey(ctx, t.owner), doc.uid);
+  return json(await refresh(ctx, doc, true));
+}
+
+async function linkCode(ctx, doc, body, request) {
+  const t = await teamByCode(ctx, body, request);
+  return t instanceof Response ? t : connect(ctx, doc, t);
+}
+
+async function linkStart(ctx, body, request) {   // no code: prove it on ESPN instead
   if (limited(request, "start", 12)) return fail(429, "Too many tries: wait a few minutes and start again");
   const team = Number(body.team), teams = await espnTeams(ctx, false), t = teams.find((x) => x.id === team);
   if (!t) return fail(404, "That team isn't in the league");
@@ -286,10 +379,10 @@ async function loginStart(ctx, body, request) {
   return json({ challenge, code: await codeOf(ctx.key, nonce), abbrev: t.abbrev, name: t.name, expires });
 }
 
-async function loginCheck(ctx, body, request) {
+async function linkCheck(ctx, doc, body, request) {
   if (limited(request, "check", 60)) return fail(429, "Too many checks: wait a few minutes");
   const c = await unsign(ctx.key, body.challenge);
-  if (!c || c.k !== "c" || c.l !== ctx.league) return fail(400, "That sign-in didn't come from here: start again");
+  if (!c || c.k !== "c" || c.l !== ctx.league) return fail(400, "That check didn't come from here: start again");
   if (Date.now() > c.e) return fail(410, "That code has expired: start again for a new one");
   const code = await codeOf(ctx.key, c.n), t = (await espnTeams(ctx, true)).find((x) => x.id === c.t);
   if (!t) return fail(404, "That team isn't in the league");
@@ -297,22 +390,49 @@ async function loginCheck(ctx, body, request) {
     return fail(409, "ESPN still shows " + (t.abbrev || "no abbreviation") + ", not " + code + ". It can take a minute after you save.", { abbrev: t.abbrev });
   }
   if (!t.owner) return fail(409, "ESPN doesn't list an owner for that team");
-  let doc = await getJson(ctx.env, acctKey(ctx, t.owner));
-  if (!doc) {
-    doc = { v: 1, member: t.owner, uid: b64u(crypto.getRandomValues(new Uint8Array(9))), tag: await freeTag(ctx, t.name, t.owner),
-            created: today(ctx), gen: 1, teams: {},
-            own: [], on: {}, num: null, spent: 0, ach: {}, seasons: {}, rewards: [] };
+  return connect(ctx, doc, t);
+}
+
+async function reset(ctx, body, request) {       // a forgotten password, in two steps: the team's code proves the account
+  if (body.ticket) {                             // is yours and gives back its username (the phone stretches the new
+    const r = await unsign(ctx.key, body.ticket);  // password with it), then the new key goes in with the ticket
+    if (!r || r.k !== "r" || r.l !== ctx.league || Date.now() > r.e) return fail(410, "That took too long: start again");
+    if (!KEY.test(String(body.key || ""))) return fail(400, "That password didn't come through: try again");
+    const doc = await getJson(ctx.env, acctKey(ctx, r.u));
+    if (!doc) return fail(404, "That account is gone");
+    await setPassword(doc, String(body.key));
+    doc.gen = (doc.gen || 1) + 1;                // every other phone is signed out
+    return issue(ctx, doc);
   }
-  doc.teams = { ...(doc.teams || {}), [ctx.season]: t.id };
-  const token = await sign(ctx.key, { k: "s", m: t.owner, l: ctx.league, g: doc.gen || 1, i: Date.now() });
-  return json({ token, me: await refresh(ctx, doc, true) });
+  const t = await teamByCode(ctx, body, request);
+  if (t instanceof Response) return t;
+  const uid = await ctx.env.ACCOUNTS.get(memberKey(ctx, t.owner));
+  const doc = uid ? await getJson(ctx.env, acctKey(ctx, uid)) : null;
+  if (!doc) return fail(404, "No account is connected to that team yet: create one instead");
+  const ticket = await sign(ctx.key, { k: "r", u: doc.uid, l: ctx.league, e: Date.now() + CHALLENGE_MS });
+  return json({ user: doc.user, ticket });
+}
+
+async function adminCodes(ctx, doc, body, post) {   // the commissioner's tools: which teams have codes, a new code for one
+  if (!isCommissioner(ctx, doc)) return fail(403, "Only the commissioner can do that");
+  const codes = (await getJson(ctx.env, codesKey(ctx))) || {};
+  if (!post) {
+    const teams = (ctx.snap.teams || []).map((t) => ({ id: t.id, name: t.name, at: (codes[t.id] || {}).at || null }));
+    return json({ teams });
+  }
+  const team = Number(body.team);
+  if (!(ctx.snap.teams || []).some((t) => t.id === team)) return fail(404, "That team isn't in the league");
+  const code = makeCode();
+  codes[team] = { hash: await codeHash(ctx.league, team, code), at: today(ctx) };
+  await putJson(ctx.env, codesKey(ctx), codes);
+  return json({ team, code });                   // shown once: only the hash is kept
 }
 
 async function session(ctx, request) {
   const m = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") || "");
   const p = m && (await unsign(ctx.key, m[1]));
-  if (!p || p.k !== "s" || p.l !== ctx.league || !(Date.now() - p.i < SESSION_MS)) return null;
-  const doc = await getJson(ctx.env, acctKey(ctx, p.m));
+  if (!p || p.k !== "s" || !p.u || p.l !== ctx.league || !(Date.now() - p.i < SESSION_MS)) return null;
+  const doc = await getJson(ctx.env, acctKey(ctx, p.u));
   return doc && (doc.gen || 1) === p.g ? doc : null;
 }
 
@@ -349,7 +469,7 @@ async function wear(ctx, doc, body) {
 async function retag(ctx, doc, body) {
   const tag = String(body.tag || "").trim().replace(/\s+/g, " ");
   if (!/^[\p{L}\p{N} _.'!-]{3,20}$/u.test(tag)) return fail(400, "A gamer tag is 3 to 20 letters, numbers, spaces or . _ ' ! -");
-  if ((await freeTag(ctx, tag, doc.member)).toLowerCase() !== tag.toLowerCase()) return fail(409, "Someone in the league has that one");
+  if ((await freeTag(ctx, tag, doc.uid)).toLowerCase() !== tag.toLowerCase()) return fail(409, "Someone in the league has that one");
   doc.tag = tag;
   return json(await refresh(ctx, doc, true));
 }
@@ -372,17 +492,23 @@ export async function handleApi(request, env) {
     const ctx = { env, snap, cat, league: String(E.league_id), season: String(snap.season || E.season), key: await hmacKey(env) };
     const body = post ? await request.json().catch(() => ({})) : {};
     if (path === "/api/looks") return looks(ctx);
-    if (path === "/api/login/start" && post) return loginStart(ctx, body, request);
-    if (path === "/api/login/check" && post) return loginCheck(ctx, body, request);
+    if (path === "/api/signup" && post) return signup(ctx, body, request);
+    if (path === "/api/signin" && post) return signin(ctx, body, request);
+    if (path === "/api/reset" && post) return reset(ctx, body, request);
     const doc = await session(ctx, request);
     if (!doc) return fail(401, "Sign in again");
+    if (path === "/api/link/code" && post) return linkCode(ctx, doc, body, request);
+    if (path === "/api/link/start" && post) return linkStart(ctx, body, request);
+    if (path === "/api/link/check" && post) return linkCheck(ctx, doc, body, request);
     if (path === "/api/me") return json(await refresh(ctx, doc));
     if (path === "/api/buy" && post) return buy(ctx, doc, body);
     if (path === "/api/wear" && post) return wear(ctx, doc, body);
     if (path === "/api/tag" && post) return retag(ctx, doc, body);
+    if (path === "/api/admin/codes") return adminCodes(ctx, doc, body, false);
+    if (path === "/api/admin/code" && post) return adminCodes(ctx, doc, body, true);
     if (path === "/api/signout-all" && post) {
       doc.gen = (doc.gen || 1) + 1;
-      await putJson(env, acctKey(ctx, doc.member), doc);
+      await putJson(env, acctKey(ctx, doc.uid), doc);
       return json({ ok: true });
     }
     return fail(404, "There's nothing here");

@@ -8,6 +8,8 @@ preview_urls = false        # no public address per uploaded version
 [vars]
 # The data the bot answers from, committed every morning by the GitHub job (tradecalc discord).
 SNAPSHOT_URL = "https://raw.githubusercontent.com/Will0Wot/Fantasy_Calculator/main/discord-bot/data/snapshot.json"
+# The commissioner's team: its owner can make each team's sign-in code in the app (src/accounts.js).
+COMMISSIONER_TEAM = "1"
 
 # Set once with: npx wrangler secret put DISCORD_PUBLIC_KEY   (the app's Public Key from the Discord Developer Portal)
 
