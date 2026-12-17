@@ -89,6 +89,12 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
   before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, hair and its colour,
   shades, a headband, a chain, sweatbands, your own number and a glow. What you buy shows on your player all over
   the app (on the court: hair and shades). Coins are the same for everyone; what you buy is saved on your phone.
+- **Sound**, like a 90s arcade basketball game: the dribble, the swish, the clank off the rim, slam dunks, the
+  crowd, the referee's whistle and the final buzzer on the court; coins, the register and the trade and recap
+  jingles everywhere else. Two tunes of the app's own ("Tip-off" and, in the Shop, "Pro shop") are off until
+  Menu > Sound turns the music on; the speaker in the top bar switches everything off, and Menu > Sound test
+  plays every sound. All of it is made in the phone (no recordings), it starts at the first tap (browsers don't
+  allow sound before one), and an iPhone on silent stays silent.
 
 **Put it on your home screen** and it opens full screen with its own icon, like any app:
 

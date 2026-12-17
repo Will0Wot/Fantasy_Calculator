@@ -10,7 +10,8 @@
    Every finished week has a recap for every team (its score, best players, coins and trades, played out like a
    game's results screen), and every trade plays at center court.
    While NBA games are on, the app looks at ESPN every 40 seconds (plays.js turns the box scores into
-   possessions); finished days are kept on the phone. Text reaches the page through esc() or textContent. */
+   possessions); finished days are kept on the phone. Text reaches the page through esc() or textContent.
+   Sound (sound.js, window.TCSound): every tap, the court, the Shop and the shows make 90s arcade noises. */
 (() => {
   "use strict";
   const P = window.TCPlays;
@@ -34,10 +35,14 @@
   };
 
   const S = {
-    snap: null, snapAt: 0, team: store.get("team", null), tab: "game", watch: null, week: null,
+    snap: null, snapAt: 0, team: store.get("team", null) === "none" ? null : store.get("team", null), watching: store.get("team", null) === "none",
+    tab: "game", watch: null, week: null,
     table: "standings", scores: {}, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
     cat: "kit", tryOn: null, confirm: null, confirmTimer: 0, ward: null, jobs: [], showGen: 0, skipping: false, fresh: null,
+    stest: 0,
   };
+  const SND = window.TCSound || null;           // sound.js; nothing plays until the first tap, or when it's switched off
+  const sfx = (n, o) => { if (SND && !S.skipping) SND.play(n, o); };
 
   // ------------------------------------------------------------------------------------------ numbers
   const pct = (p) => (p === null || p === undefined ? "–" : p < 0.005 ? "<1%" : p > 0.995 ? ">99%" : Math.round(p * 100) + "%");
@@ -187,10 +192,23 @@
   }
 
   // ------------------------------------------------------------------------------------------ Game
+  function featured(n) {                         // a spectator's game: the week's closest matchup
+    let best = null, gap = 2;
+    for (const [a, b] of pairsOf(n)) {
+      if (a == null || b == null) continue;
+      const p = pWin(n, a, b), d = Math.abs((p == null ? 0.5 : p) - 0.5);
+      if (d < gap) { gap = d; best = [a, b]; }
+    }
+    return best;
+  }
+
   function gameMatchup() {
     const w = curWeek();
     if (S.watch && S.watch.week === w.number) return { w, a: S.watch.a, b: S.watch.b, mine: false };
-    if (S.team === null) return { w, a: null, b: null, mine: true };
+    if (S.team === null) {
+      const f = featured(w.number);
+      return f ? { w, a: f[0], b: f[1], mine: false, featured: true } : { w, a: null, b: null, mine: true };
+    }
     return { w, a: S.team, b: oppOf(w.number, S.team), mine: true };
   }
 
@@ -205,8 +223,9 @@
       el.innerHTML = '<div class="m-empty"><p>' + esc(name(g.a)) + " has no game in week " + g.w.number + ".</p></div>";
       return;
     }
-    const watch = g.mine ? "" : '<div class="m-watch"><span>Watching <b>' + esc(name(g.a)) + "</b> vs <b>" + esc(name(g.b)) +
-      '</b></span><button class="m-chip" type="button" data-act="mine">My game</button></div>';
+    const watch = g.mine ? "" : '<div class="m-watch"><span>' + (g.featured ? "Game of the week: <b>" : "Watching <b>") + esc(name(g.a)) +
+      "</b> vs <b>" + esc(name(g.b)) + "</b></span>" + (S.team === null ? '<button class="m-chip" type="button" data-menu="pick">Pick a team</button>' :
+      '<button class="m-chip" type="button" data-act="mine">My game</button>') + "</div>";
     el.innerHTML = installBanner() + watch + (g.mine ? tradeAlert() + recapBanner() : "") +
       '<div id="court-slot"><div class="tc-card m-empty">Warming up the court…</div></div>' +
       projectionCard(g) + (g.mine ? seasonCard(g) : "");
@@ -547,7 +566,7 @@
   function renderShop() {
     const el = $("#panel-shop");
     if (S.team === null) {
-      el.innerHTML = '<div class="m-empty"><p>Pick your team to open the shop.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
+      el.innerHTML = '<div class="m-empty"><p>The shop is for teams: coins are earned by playing. Pick your team to spend its coins.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
       return;
     }
     const t = S.team, w = wardrobe(t), e = earnedOf(t), spent = spentOf(w), left = Math.max(0, e.total - spent);
@@ -637,10 +656,10 @@
     S.confirm = null;
     if (w.own.includes(id)) {
       S.tryOn = null;
-      if (w.on[it.slot] !== id) w.on[it.slot] = id;
-      else if (it.cat === "gear") delete w.on[it.slot];
+      if (w.on[it.slot] !== id) { w.on[it.slot] = id; sfx("equip"); }
+      else if (it.cat === "gear") { delete w.on[it.slot]; sfx("unequip"); }
       saveWardrobe(t, w);
-    } else S.tryOn = S.tryOn === id ? null : id;
+    } else { S.tryOn = S.tryOn === id ? null : id; sfx(S.tryOn ? "equip" : "unequip"); }
     renderShop();
   }
 
@@ -650,7 +669,7 @@
     const w = wardrobe(t);
     S.tryOn = null;
     S.confirm = null;
-    if (w.on[slot]) { delete w.on[slot]; saveWardrobe(t, w); }
+    if (w.on[slot]) { delete w.on[slot]; saveWardrobe(t, w); sfx("unequip"); }
     renderShop();
   }
 
@@ -663,6 +682,7 @@
     w.num = String((((cur + d) % 100) + 100) % 100);
     w.on.number = "gear.number";
     saveWardrobe(t, w);
+    sfx("tick", { up: d > 0 });
     renderShop();
   }
 
@@ -676,6 +696,7 @@
       clearTimeout(S.confirmTimer);
       S.confirmTimer = setTimeout(() => { if (S.confirm === it.id) { S.confirm = null; if (S.tab === "shop") renderShop(); } }, 4000);
       renderShop();
+      sfx("confirm");
       return;
     }
     const target = btn.getBoundingClientRect();
@@ -686,6 +707,7 @@
     saveWardrobe(t, w);
     renderShop();
     spendCoins(target, before, coinsLeft(t));
+    sfx("buy");
     toast("Bought " + it.name + ". You're wearing it.");
   }
 
@@ -831,6 +853,7 @@
     if (!tr) return;
     if (tr.teams.includes(S.team)) markSeen("trade", id);
     openShow("Trade!", '<div class="m-show-body">' + tradeBlock(tr, 0.15) + "</div>");
+    sfx(calm() ? "stinger" : "trade", { at: calm() ? 0 : 0.15, group: "show" });
     later(2.2, () => cheer($("#show-body .m-trade")));
   }
 
@@ -841,6 +864,8 @@
     tmp.innerHTML = tradeBlock(tr, 0.1);
     const fresh = tmp.firstElementChild;
     old.replaceWith(fresh);
+    if (SND) SND.stop("show");
+    sfx(calm() ? "stinger" : "trade", { at: calm() ? 0 : 0.1, group: "show" });
     later(2.15, () => cheer(fresh));
   }
 
@@ -852,6 +877,7 @@
     const best = Math.max(1, ...top.map((p) => +p[3] || 0));
     const mood = { W: "grin", L: "sad" }[R.result] || "ready", theirs = { W: "sad", L: "grin" }[R.result] || "ready";
     let at = 0;
+    const cues = [[0, "jingle"]];                // the show's sounds: [seconds in, sound, options], in time with its acts
     const act = (html, step, tag, cls) => {
       const el = tag || "div", s = "<" + el + ' class="m-act' + (cls ? " " + cls : "") + '" style="--d:' + at.toFixed(2) + 's">' + html + "</" + el + ">";
       at += step;
@@ -859,19 +885,24 @@
     };
     let h = act('<div class="m-rc-title"><span class="m-rc-wk">Week ' + wk + "</span><small>" + esc(span(w)) + " · " +
       esc(t === S.team ? "your recap" : name(t)) + "</small></div>", 0.45);
+    cues.push([at + 0.15, "tally", { d: 1.1 }]);
     const side = (x, k, m, pts) => '<div class="m-rc-side tc-f' + k + '">' + face(x, m) + '<span class="m-rc-nm">' + esc(name(x)) + "<small>" + esc(recAfter(x, wk)) +
       '</small></span><span class="m-rc-pts" data-to="' + (+pts || 0) + '">0</span></div>';
     h += act('<div class="m-rc-board">' + side(t, 1, mood, R.pts) + '<div class="m-rc-mid">vs</div>' + side(R.opp, 2, theirs, R.opp_pts) + "</div>", 1.45);
+    cues.push([at, "stamp"], [at + 0.05, { W: "win", L: "loss" }[R.result] || "tie"]);
+    if (R.result === "W") cues.push([at + 0.3, "cheer", { v: 0.8 }]);
+    else if (R.result === "L") cues.push([at + 0.7, "aww"]);
     h += act('<div class="m-stamp m-stamp-' + res[1] + '">' + esc(res[0]) + "</div>", 0.6);
     if (top.length) {
       h += act('<div class="m-h"><span>Top performers</span><b>Fantasy pts</b></div>', 0.3);
-      h += '<ol class="m-top5">' + top.map((p, i) => act('<span class="m-rk">' + (i + 1) + '</span><span class="m-nm">' + esc(p[0]) +
+      h += '<ol class="m-top5">' + top.map((p, i) => (cues.push([at + 0.05, i ? "pop" : "mvp", { i }]), act('<span class="m-rk">' + (i + 1) + '</span><span class="m-nm">' + esc(p[0]) +
         (i === 0 ? '<span class="m-mvp">MVP</span>' : "") + "<small>" + esc([p[1], p[2] + (p[2] === 1 ? " game" : " games"), p[4]].filter(Boolean).join(" · ")) +
-        '</small></span><span class="m-pts" data-to="' + (+p[3] || 0) + '">0</span><span class="m-bar" style="--p:' + (100 * (+p[3] || 0) / best).toFixed(1) + '"><i></i></span>', 0.35, "li")).join("") + "</ol>";
+        '</small></span><span class="m-pts" data-to="' + (+p[3] || 0) + '">0</span><span class="m-bar" style="--p:' + (100 * (+p[3] || 0) / best).toFixed(1) + '"><i></i></span>', 0.35, "li"))).join("") + "</ol>";
     } else h += act('<p class="m-small">Each player\'s points for this week arrive with the next morning update.</p>', 0.3);
     if (typeof R.coins === "number") {
       const items = ((earnedOf(t).weeks || []).find((x) => x[0] === wk) || [0, 0, []])[2];
       at += 0.15;
+      if (R.coins > 0) cues.push([at + 0.15, "coins", { n: Math.max(2, Math.min(6, Math.round(R.coins / 30))) }]);
       h += act('<div class="m-h"><span>Coins earned</span>' + (t === S.team ? "<b>" + n0(coinsLeft(t)) + " to spend</b>" : "") + "</div>" +
         '<div class="m-rc-coins">' + coin(4, true) + '<span class="m-rc-plus" data-to="' + R.coins + '" data-plus="1">+0</span></div>' +
         '<ul class="m-rc-items">' + items.map(([k, n]) => "<li><span>" + esc(k) + "</span><b>+" + n0(n) + "</b></li>").join("") + "</ul>" +
@@ -882,6 +913,7 @@
     if (trades.length) {
       h += act('<div class="m-h"><span>' + (trades.length > 1 ? trades.length + " trades this week" : "Trade!") + "</span></div>", 0.3);
       tradeAt = at + 0.2;
+      cues.push([tradeAt, "trade"]);
       h += act(tradeBlock(trades[0], tradeAt), 3.0);
       if (trades.length > 1) {
         h += act('<ul class="m-trades">' + trades.slice(1).map((tr) => {
@@ -899,6 +931,8 @@
       '<button class="m-chip" type="button" data-recap="' + wk + "," + R.opp + '">Their recap</button>' +
       (next ? '<button class="m-chip" type="button" data-recap="' + next + "," + t + '">Wk ' + next + " ►</button>" : "<span></span>") + "</div>";
     openShow("Week " + wk + " recap", '<div class="m-show-body">' + h + "</div>");
+    if (calm()) sfx({ W: "win", L: "loss" }[R.result] || "tie", { group: "show" });       // no motion: just the result
+    else cues.forEach(([s, n, o]) => sfx(n, Object.assign({ at: s, group: "show" }, o)));
     $$("#show-body [data-to]").forEach((el) => {
       const a = el.closest(".m-act"), d = a ? parseFloat(a.style.getPropertyValue("--d")) || 0 : 0, plus = el.hasAttribute("data-plus");
       later(d + 0.15, () => countUp(el, 0, +el.dataset.to, plus ? 700 : 1100, plus ? (v) => "+" + n0(v) : fmt1));
@@ -911,6 +945,7 @@
     stopJobs();
     S.showGen++;
     const el = $("#show");
+    if (SND) SND.show(true);
     $("#show-title").textContent = heading;
     $("#show-body").innerHTML = html;
     el.classList.toggle("m-calm", calm());
@@ -927,6 +962,8 @@
     if (el.hidden) return false;
     stopJobs();
     S.showGen++;
+    if (SND) SND.show(false);
+    sfx("close");
     el.hidden = true;
     $("#show-body").innerHTML = "";
     document.documentElement.classList.remove("m-lock");
@@ -946,6 +983,7 @@
   function skipShow() {                          // everything to its end: animations finished, numbers at their values
     const el = $("#show"), body = $("#show-body");
     if (el.hidden) return;
+    if (SND) { SND.stop("show"); SND.play("skip"); }
     S.skipping = true;
     S.showGen++;
     if (body.getAnimations) {
@@ -977,16 +1015,48 @@
       : btn + '<ol class="m-steps"><li>Open this page in Chrome.</li><li>Tap the ⋮ menu.</li><li>Tap <b>Install app</b> (or <b>Add to Home screen</b>).</li></ol>';
   }
 
+  function soundMenu() {                         // Menu > Sound: on/off, the music, and an old cartridge's sound test
+    if (!SND || !SND.supported) return "";
+    const p = SND.prefs();
+    const seg = (k, label, on) => '<div class="m-seg" role="group" aria-label="' + label + '"><button type="button" data-' + k + '="1" aria-pressed="' + on + '">' +
+      label + ' on</button><button type="button" data-' + k + '="0" aria-pressed="' + !on + '">Off</button></div>';
+    return '<div class="m-h"><span>Sound</span></div>' + seg("snd", "Sound", p.on) + seg("music", "Music", p.music) +
+      '<div class="m-stest" role="group" aria-label="Sound test"><span>Sound test</span>' +
+      '<button class="m-chip" type="button" data-stest="-1" aria-label="Previous sound">◄</button><span class="m-led" id="stest-n">' + String(S.stest + 1).padStart(2, "0") + "</span>" +
+      '<button class="m-chip" type="button" data-stest="1" aria-label="Next sound">►</button><button class="m-chip" type="button" data-act="stest">Play</button>' +
+      '<span class="m-stest-name" id="stest-name" aria-live="polite">' + esc(SND.tests[S.stest] || "") + "</span></div>" +
+      "<p class=\"m-small\">Every sound is made right in the phone, 90s arcade style. Music: Tip-off on every tab, Pro shop in the Shop. No sound on an iPhone? Turn off silent mode.</p>";
+  }
+
+  function paintSound() {                        // the speaker in the top bar and the menu's switches
+    const b = $("#snd");
+    if (!SND) { if (b) b.hidden = true; return; }
+    const p = SND.prefs();
+    if (b) { b.hidden = !SND.supported; b.setAttribute("aria-pressed", String(p.on)); }
+    $$("[data-snd]").forEach((x) => x.setAttribute("aria-pressed", String((x.dataset.snd === "1") === p.on)));
+    $$("[data-music]").forEach((x) => x.setAttribute("aria-pressed", String((x.dataset.music === "1") === p.music)));
+  }
+
+  function paintTest(playing) {
+    const n = $("#stest-n"), nm = $("#stest-name"), b = $("[data-act='stest']");
+    if (n) n.textContent = String(S.stest + 1).padStart(2, "0");
+    if (nm) nm.textContent = SND.tests[S.stest] || "";
+    if (b) b.textContent = playing ? "Stop" : "Play";
+  }
+
   function openMenu(mode) {
     const theme = store.get("theme", "auto"), body = $("#sheet-body");
+    if ($("#sheet").hidden) sfx("open");
     $("#sheet-title").textContent = mode === "pick" ? "Who are you?" : "Menu";
     const teams = S.snap.teams.slice().sort((a, b) => a.name.localeCompare(b.name)).map((t) =>
       '<button class="m-team" type="button" data-team="' + t.id + '" aria-pressed="' + (t.id === S.team) + '">' + face(t.id) + "<span>" + esc(t.name) + "</span></button>").join("");
     body.innerHTML =
       (mode === "pick" ? "<p>Pick your team: the Game tab plays your matchup and your team is marked everywhere. You can change it here any time.</p>" : "") +
-      '<div class="m-h"><span>Your team</span></div><div class="m-teams">' + teams + "</div>" +
+      '<div class="m-h"><span>Your team</span></div><div class="m-teams">' + teams +
+      '<button class="m-team" type="button" data-team="none" aria-pressed="' + (S.team === null && S.watching) + '"><span>No team: just watching</span></button></div>' +
       '<div class="m-h"><span>Theme</span></div><div class="m-seg" role="group" aria-label="Theme">' +
       [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([k, t]) => '<button type="button" data-theme="' + k + '" aria-pressed="' + (theme === k) + '">' + t + "</button>").join("") + "</div>" +
+      soundMenu() +
       '<div class="m-h" id="install-help"><span>On your home screen</span></div>' + installHelp() +
       '<div class="m-h"><span>The numbers</span></div><p>Projections, odds, standings and the forecast come from this morning\'s update (' + esc(S.snap.as_of_label) +
       "). Scores and the court come live from ESPN, every 40 seconds while games are on.</p>" +
@@ -1002,7 +1072,9 @@
   function closeMenu() {
     const sheet = $("#sheet");
     if (sheet.hidden) return;
-    if (sheet.dataset.mode === "pick" && S.team === null) return;      // a team first
+    if (S.team === null && !S.watching) { S.watching = true; store.set("team", "none"); rerenderAll(); }   // closed without a team: watching
+    if (SND) SND.preview(null);                  // a sound test's tune stops with the menu
+    sfx("close");
     sheet.hidden = true;
     $("#menu-btn").focus();
   }
@@ -1025,6 +1097,13 @@
 
   // ------------------------------------------------------------------------------------------ tabs and the top bar
   const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop };
+  const TAB_ORDER = Object.keys(RENDER);
+
+  function heatSound() {                         // your player's weather, out loud
+    const f = S.team === null ? null : (app().heat || []).find((x) => x.team_id === S.team);
+    const s = f && { fire: "fire", hot: "embers", rain: "rain", storm: "thunder" }[f.state];
+    if (s) sfx(s, { at: 0.12 });
+  }
 
   function show(tab, zap) {
     S.tab = tab;
@@ -1037,6 +1116,11 @@
     if (!panel.childElementCount || S.dirty[tab]) { S.dirty[tab] = false; RENDER[tab](); }
     else if (tab === "game") { const g = gameMatchup(); if (g.a !== null && g.b !== null) loadCourt(g); }
     window.scrollTo(0, 0);
+    if (SND) SND.music(tab === "shop" ? "shop" : "theme");
+    if (!zap) return;
+    sfx("tab", { i: TAB_ORDER.indexOf(tab) });
+    if (tab === "heat") heatSound();
+    else if (tab === "shop" && S.fresh && S.fresh.n > 0 && !S.fresh.rang) { S.fresh.rang = true; sfx("coins", { at: 0.15 }); }
   }
 
   function rerenderAll() {
@@ -1105,19 +1189,31 @@
   // ------------------------------------------------------------------------------------------ taps
   function wire() {
     document.addEventListener("click", (e) => {
-      const t = e.target.closest("button, a");
+      const t = e.target.closest("button, a, [data-close]");      // [data-close]: the dimmed area around the menu
       if (!t) return;
       if (t.classList.contains("m-tab")) { show(t.dataset.tab, true); return; }
       if (t.id === "menu-btn") { openMenu(); return; }
-      if (t.id === "sync") { sync(); return; }
+      if (t.id === "sync") { sfx("tap"); sync(); return; }
+      if (t.id === "snd" && SND) { SND.set("on", !SND.prefs().on); paintSound(); toast(SND.prefs().on ? "Sound on" : "Sound off"); return; }
+      if (t.dataset.snd && SND) { SND.set("on", t.dataset.snd === "1"); paintSound(); return; }
+      if (t.dataset.music && SND) {
+        const on = t.dataset.music === "1";
+        if (on && !SND.prefs().on) SND.set("on", true);       // music on means sound on
+        SND.set("music", on);
+        paintSound();
+        return;
+      }
+      if (t.dataset.stest && SND) { S.stest = (S.stest + +t.dataset.stest + SND.tests.length) % SND.tests.length; SND.preview(null); paintTest(false); sfx("tick", { up: +t.dataset.stest > 0 }); return; }
       if (t.hasAttribute("data-close")) { closeMenu(); return; }
       if (t.dataset.menu) { openMenu(t.dataset.menu); return; }
       if (t.dataset.team) {
-        S.team = +t.dataset.team;
+        S.watching = t.dataset.team === "none";
+        S.team = S.watching ? null : +t.dataset.team;
         S.watch = null;
         S.tryOn = null;
         S.confirm = null;
-        store.set("team", S.team);
+        store.set("team", S.watching ? "none" : S.team);
+        sfx(S.watching ? "cheer" : "whistle", S.watching ? { v: 0.6, d: 0.9 } : undefined);    // tip-off (or a seat in the stands)
         $$(".m-team").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
         if ($("#sheet").dataset.mode === "pick") closeMenu();
         rerenderAll();
@@ -1125,21 +1221,23 @@
       }
       if (t.dataset.theme) {
         store.set("theme", t.dataset.theme);
+        sfx("tap");
         $$("[data-theme]").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
         applyTheme();
         return;
       }
-      if (t.dataset.week) { S.week = +t.dataset.week; renderScores(); return; }
-      if (t.dataset.cat) { S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
+      if (t.dataset.week) { sfx("tick", { up: +t.dataset.week > (S.week || curWeek().number) }); S.week = +t.dataset.week; renderScores(); return; }
+      if (t.dataset.cat) { sfx("tick"); S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
       if (t.dataset.item) { tapItem(t.dataset.item); return; }
       if (t.dataset.off) { takeOff(t.dataset.off); return; }
       if (t.dataset.num) { bumpNumber(+t.dataset.num); return; }
       if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); openRecap(wk, tm); return; }
       if (t.dataset.trade) { openTrade(t.dataset.trade); return; }
       if (t.dataset.replay) { replayTrade(t); return; }
-      if (t.dataset.table) { S.table = t.dataset.table; renderTable(); return; }
+      if (t.dataset.table) { sfx("tap"); S.table = t.dataset.table; renderTable(); return; }
       if (t.dataset.watch) {
         const [a, b] = t.dataset.watch.split(",").map(Number);
+        sfx("whistle");
         S.watch = a === S.team || b === S.team ? null : { week: curWeek().number, a, b };
         S.dirty.game = true;
         show("game", true);
@@ -1150,7 +1248,11 @@
       else if (act === "skip-show") skipShow();
       else if (act === "close-show") closeShow();
       else if (act === "to-shop") { closeShow(); show("shop", true); }
-      else if (act === "mine") { S.watch = null; renderGame(); }
+      else if (act === "mine") { sfx("tap"); S.watch = null; renderGame(); }
+      else if (act === "stest" && SND) {
+        if (!SND.prefs().on) { toast("The sound is off: switch it on above"); return; }
+        paintTest(SND.test(S.stest));
+      }
       else if (act === "no-tip") { store.set("noInstallTip", true); const b = t.closest(".m-banner"); if (b) b.remove(); }
       else if (act === "install" && S.install) { S.install.prompt(); S.install = null; }
     });
@@ -1184,11 +1286,12 @@
       return;
     }
     $("#boot").remove();
+    paintSound();
     pruneDays(curWeek().number);
     paintSub();
     show("game");
     paintBadge();
-    if (S.team === null) openMenu("pick");
+    if (S.team === null && !S.watching) openMenu("pick");
     tick(true);
     setInterval(tick, P.POLL_S * 1000);
   }

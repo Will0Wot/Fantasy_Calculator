@@ -45,10 +45,10 @@ def site(tmp_path_factory, snap_file):
 # ------------------------------------------------------------------------------------------ the site
 def test_build_writes_every_file_with_nothing_left_to_fill_in(site):
     out, sizes = site
-    assert set(sizes) == {"index.html", "app.css", "plays.js", "court.js", "app.js", "sw.js", "manifest.webmanifest",
-                          "tc-pixel.ttf", "favicon.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png",
-                          "snapshot.json"}
-    for name in ("index.html", "app.css", "app.js", "court.js", "sw.js"):
+    assert set(sizes) == {"index.html", "app.css", "plays.js", "sound.js", "court.js", "app.js", "sw.js",
+                          "manifest.webmanifest", "tc-pixel.ttf", "favicon.png", "apple-touch-icon.png", "icon-192.png",
+                          "icon-512.png", "snapshot.json"}
+    for name in ("index.html", "app.css", "app.js", "sound.js", "court.js", "sw.js"):
         text = (out / name).read_text(encoding="utf-8")
         for mark in ("__V__", "__NAME__", "__SHORT__", "__NIGHT__", "__GLYPH_", "__ART__", "__SITE__", "__SPRITES__",
                      "__VERSION__", "__SHELL__", "__SHOP__", "ZIGZAG0", "ZIGZAG1"):
@@ -75,13 +75,14 @@ def test_every_asset_is_versioned_and_kept_for_offline(site):
     page = (out / "index.html").read_text(encoding="utf-8")
     version = page.split('data-v="')[1].split('"')[0]
     assert len(version) == 10
-    for js in ("plays.js", "court.js", "app.js"):
+    for js in ("plays.js", "sound.js", "court.js", "app.js"):
         assert f'src="{js}?v={version}"' in page
     assert f'href="app.css?v={version}"' in page
     worker = (out / "sw.js").read_text(encoding="utf-8")
     shell = json.loads(worker.split("const SHELL = ")[1].split(";\n")[0])
     assert f'"{version}"' in worker
-    assert {"./", "index.html", f"app.css?v={version}", f"app.js?v={version}", "tc-pixel.ttf", "icon-192.png"} <= set(shell)
+    assert {"./", "index.html", f"app.css?v={version}", f"app.js?v={version}", f"sound.js?v={version}", "tc-pixel.ttf",
+            "icon-192.png"} <= set(shell)
     assert "snapshot.json" not in shell                     # the day's numbers come from the network first
 
 
@@ -139,10 +140,98 @@ def test_the_site_has_the_shop_tab_and_the_recap_show(site):
     assert "const SHOP = " + json.dumps(shop.catalog(), separators=(",", ":")) + ";" in app
 
 
+# ------------------------------------------------------------------------------------------ the sound
+SOUND_JS = M.SRC / "sound.js"
+SOUND_HARNESS = r"""
+const fs = require("fs");
+const saved = {};
+global.window = global;
+global.document = { addEventListener() {}, hidden: false };
+global.navigator = {};
+global.localStorage = { getItem: (k) => (k in saved ? saved[k] : process.env.TC_SOUND || null), setItem: (k, v) => { saved[k] = v; } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const T = window.TCSound, before = T.prefs();
+const played = T.play("swish");
+window.tcSfx("play", { kind: "dunk", pts: 12, x: 40, lit: true, lead: true });
+window.tcSfx("crowd", { on: true });
+T.set("music", true);
+console.log(JSON.stringify({ supported: T.supported, before, played, saved, songs: T.songs, tests: T.tests, fx: T.fx, court: T.court }));
+"""
+
+
+def sound_report(stored: str | None = None) -> dict:
+    import os
+
+    env = dict(os.environ, TC_SOUND=stored) if stored else {k: v for k, v in os.environ.items() if k != "TC_SOUND"}
+    r = subprocess.run([NODE, "-e", SOUND_HARNESS, str(SOUND_JS)], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def sounds_the_app_asks_for(app: str) -> set[str]:
+    """Every sound name app.js hands to sound.js: sfx("x") and SND.play("x"), either side of a ternary, the recap's
+    cues ([seconds, "x", options]), its result map and the Heat check's weather."""
+    import re
+
+    names = set(re.findall(r'(?:\bsfx|SND\.play)\(\s*"([a-z]+)"', app))
+    for a, b in re.findall(r'(?:\bsfx|SND\.play)\([^"\n]*?\?\s*"([a-z]+)"\s*:\s*"([a-z]+)"', app):
+        names |= {a, b}
+    for a, b in re.findall(r'\[(?:0|at[^,\]]*|tradeAt),\s*(?:i \? )?"([a-z]+)"(?:\s*:\s*"([a-z]+)")?', app):
+        names |= {a, b} - {""}
+    for trio in re.findall(r'(?:\bsfx\(|, )\{ W: "([a-z]+)", L: "([a-z]+)" \}\[R\.result\] \|\| "([a-z]+)"', app):
+        names |= set(trio)
+    for four in re.findall(r'\{ fire: "([a-z]+)", hot: "([a-z]+)", rain: "([a-z]+)", storm: "([a-z]+)" \}', app):
+        names |= set(four)
+    return names
+
+
+def test_the_site_has_sound_made_in_the_phone(site):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    snd = page.split('id="snd"')[1].split("</button>")[0]
+    assert 'aria-label="Sound"' in snd and 'aria-pressed="true"' in snd
+    assert 'class="m-snd-on"' in snd and 'class="m-snd-off"' in snd and snd.count("m-glyph") == 2
+    assert page.index('src="sound.js') < page.index('src="court.js') < page.index('src="app.js')
+    sound = (out / "sound.js").read_text(encoding="utf-8")
+    import re
+
+    assert not re.search(r"\.(mp3|wav|ogg|m4a|aac)\b|new Audio\(|fetch\(|XMLHttpRequest|https?://", sound)   # all synthesized
+    assert "window.TCSound = " in sound and "window.tcSfx = " in sound
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert ".m-snd[aria-pressed" in css and ".m-stest" in css
+
+
+@needs_node
+def test_every_sound_the_app_and_the_court_ask_for_exists():
+    from tradecalc.ui import livecourt
+
+    rep = sound_report()
+    asked = sounds_the_app_asks_for((M.SRC / "app.js").read_text(encoding="utf-8"))
+    assert len(asked) >= 20
+    assert asked <= set(rep["fx"]), asked - set(rep["fx"])
+    import re
+
+    court = set(re.findall(r'\bsfx\("([a-z]+)"', livecourt.JS_PATH.read_text(encoding="utf-8")))
+    assert court == set(rep["court"]), court ^ set(rep["court"])
+
+
+@needs_node
+def test_sound_settings_tunes_and_the_sound_test():
+    rep = sound_report()
+    assert rep["supported"] is False and rep["played"] is False           # no audio here: everything quietly does nothing
+    assert rep["before"] == {"on": True, "music": False}                  # effects on, music off until it's asked for
+    assert json.loads(rep["saved"]["tc.sound"]) == {"on": True, "music": True}
+    for name, song in rep["songs"].items():                               # 8 bars of 16 steps, every part and drum
+        assert song["bad"] == [] and song["steps"] == 128 and 15 < song["secs"] < 25, name
+    assert len(rep["tests"]) >= 20 and len(set(rep["tests"])) == len(rep["tests"])
+    assert rep["tests"][:2] == ["Tip-off theme", "Pro shop theme"]
+    assert sound_report('{"on": false}')["before"] == {"on": False, "music": False}
+
+
 @needs_node
 def test_scripts_parse(site):
     out, _ = site
-    for name in ("plays.js", "court.js", "app.js", "sw.js"):
+    for name in ("plays.js", "sound.js", "court.js", "app.js", "sw.js"):
         r = subprocess.run([NODE, "--check", str(out / name)], capture_output=True, text=True)
         assert r.returncode == 0, (name, r.stderr)
 
