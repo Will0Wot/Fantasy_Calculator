@@ -1,16 +1,18 @@
 """The phone app's shop and the progress around it: what coins buy (tradecalc/coins.py says how they're earned),
 how items are graded, the levels a player climbs, the free items on the way up and the achievements.
 
-Everything is for your team's pixel player: jerseys (some patterned, some animated), shoes, a hairstyle and its
-colour, hats, face pieces, back pieces (capes, wings), pets, gear, a number and an aura. The art for the new
-pieces is in shop_art.py.
+Everything is for your team's pixel player: jerseys (some patterned, some animated), shoes, hats, face pieces,
+back pieces (capes, wings), pets, skins out of this world, rare hairstyles and wild hair colours, gear and an
+aura. The art for the new pieces is in shop_art.py. Who the player is costs nothing: in the app's Locker anyone
+picks a skin tone, a hairstyle, a natural hair colour, a beard and a number (BODY), and keeps outfits in its
+slots (FITS).
 
 An item: {id, cat (its shop section), slot (one item per slot is worn), name, price, value, rarity, level (the
 level needed to buy it), and maybe reward (the level that gives it free: it can't be bought), ach (the
 achievement that gives it), drop (its collab set), art (the class carrying its pixels)}. Values by slot:
   kit     [jersey, shade, trim (+ number)] (+ an effect name: the colours shimmer)   shoes  [shoe, accent] (+ effect)
   hair    a sprites.HAIR style    dye  a hair colour    chain / band / wrist  a colour    aura  a glow name or None
-  face    True for the shades     number  none: once bought, any number 0-99 can be picked for free
+  face    True for the shades     skin  [skin, its shade]
 Hats, face pieces, back pieces, pets and particle auras are their art.
 
 Levels: level n takes 40·n·(n-1) XP in all, XP being every coin a team has ever earned plus achievement XP;
@@ -25,7 +27,8 @@ from tradecalc import shop_art as A
 from tradecalc.ui import sprites as S
 
 CATEGORIES = [["kit", "Jerseys"], ["shoes", "Shoes"], ["hat", "Hats"], ["face", "Face"], ["back", "Back"],
-              ["pet", "Pets"], ["hair", "Hair"], ["dye", "Colour"], ["gear", "Gear"], ["aura", "Auras"]]
+              ["pet", "Pets"], ["skin", "Skins"], ["hair", "Hair"], ["dye", "Colour"], ["gear", "Gear"],
+              ["aura", "Auras"]]
 RARITY = {"common": 1, "rare": 3, "epic": 5, "legendary": 8, "mythic": 12}      # the level each grade unlocks at
 PRICES = {"common": (60, 150), "rare": (200, 400), "epic": (450, 900), "legendary": (1000, 2000),
           "mythic": (2500, 4000)}
@@ -111,12 +114,19 @@ _ROWS = [
     ["pet.dino", "pet", "pet", "Baby dino", 1500, None, "legendary", {"drop": "dino"}],
     ["pet.dragon", "pet", "pet", "Mini dragon", 2000, None, "legendary"],
     ["pet.phoenix", "pet", "pet", "Phoenix", 0, None, "mythic", {"reward": 20}],
-    # hair
-    ["hair.crop", "hair", "hair", "Crop", 120, "crop", "common"],
-    ["hair.hitop", "hair", "hair", "Hi-top", 150, "hitop", "common"],
-    ["hair.afro", "hair", "hair", "Afro", 150, "afro", "common"],
-    ["hair.bald", "hair", "hair", "Clean shave", 120, "bald", "common"],
-    ["hair.band", "hair", "hair", "Crop and band", 120, "band", "common"],
+    # skins (any tone is free in the Locker; these are out of this world)
+    ["skin.ghost", "skin", "skin", "Ghost", 260, ["#e8f1fb", "#b9cbe0"], "rare"],
+    ["skin.zombie", "skin", "skin", "Zombie", 300, ["#9bb58a", "#6f8a5e"], "rare"],
+    ["skin.martian", "skin", "skin", "Martian", 550, ["#7ed957", "#4e9a33"], "epic"],
+    ["skin.robot", "skin", "skin", "Robot", 700, ["#c9ced6", "#8a949e"], "epic"],
+    ["skin.nebula", "skin", "skin", "Nebula", 800, ["#9b6bea", "#6a3fb5"], "epic"],
+    ["skin.gold", "skin", "skin", "Golden statue", 1500, ["#ffd84a", "#c98f00"], "legendary"],
+    # hair (the everyday styles are free in the Locker)
+    ["hair.bowl", "hair", "hair", "Bowl cut", 120, "bowl", "common"],
+    ["hair.pompadour", "hair", "hair", "Pompadour", 260, "pompadour", "rare"],
+    ["hair.spacebuns", "hair", "hair", "Space buns", 280, "spacebuns", "rare"],
+    ["hair.spikes", "hair", "hair", "Super spikes", 600, "spikes", "epic"],
+    ["hair.megafro", "hair", "hair", "Mega fro", 750, "megafro", "epic"],
     # hair colour
     ["dye.blond", "dye", "dye", "Bleach blond", 100, "#f2dc8a", "common"],
     ["dye.red", "dye", "dye", "Fire red", 100, "#d2381f", "common"],
@@ -126,7 +136,6 @@ _ROWS = [
     ["dye.purple", "dye", "dye", "Purple", 120, "#8b4fd6", "common"],
     ["dye.silver", "dye", "dye", "Silver", 150, "#c9ced6", "common"],
     # gear
-    ["gear.number", "gear", "number", "Your number", 100, None, "common"],
     ["band.white", "gear", "band", "White headband", 80, "#ffffff", "common"],
     ["band.red", "gear", "band", "Red headband", 80, "#e8362c", "common"],
     ["band.teal", "gear", "band", "Teal headband", 80, "#2de2e6", "common"],
@@ -162,6 +171,8 @@ def _item(row: list) -> dict:
             it["top"] = art.top if art.top is not None else 0
             if art.hair:
                 it["hair"] = True
+            else:                            # its last row: hair below it (long hair, locs) still shows
+                it["brim"] = art.y + max(len(f) for f in art.frames) - 1
     return it
 
 
@@ -177,6 +188,24 @@ DROPS = [
 ]
 for _d in DROPS:
     _d["items"] = [it["id"] for it in ITEMS if it.get("drop") == _d["id"]]
+
+# Who the player is, free for everyone in the Locker (app.js; the accounts server checks a body against these):
+# skin tones (sprites.SKINS, light to dark), everyday hairstyles, natural hair colours (sprites.HAIR_COLORS) and
+# beards. A body is {skin, hair, hc, beard, num}, each one optional (the team's own look fills the rest).
+BODY = {
+    "skins": [6, 5, 0, 1, 2, 7, 3, 8, 4, 9],
+    "hair": [["crop", "Crop"], ["buzz", "Buzz cut"], ["shaved", "Clean shave"], ["hitop", "Hi-top"], ["afro", "Afro"],
+             ["curls", "Curls"], ["mohawk", "Mohawk"], ["cornrows", "Cornrows"], ["bun", "Top bun"], ["long", "Long"],
+             ["locs", "Locs"], ["band", "Crop + band"], ["bald", "Shave + band"]],
+    "hc": [[0, "Black"], [1, "Dark brown"], [2, "Brown"], [4, "Chestnut"], [6, "Auburn"], [7, "Ginger"], [5, "Blond"],
+           [8, "Grey"]],
+    "beards": [["", "Clean"], ["stubble", "Stubble"], ["goatee", "Goatee"], ["beard", "Full beard"], ["chops", "Chops"]],
+}
+FITS = 6                                     # outfits kept in your locker
+# Items no longer sold because they're free in the Locker now: the server gives the coins back and keeps the look.
+RETIRED = {"hair.crop": {"refund": 120, "hair": "crop"}, "hair.hitop": {"refund": 150, "hair": "hitop"},
+           "hair.afro": {"refund": 150, "hair": "afro"}, "hair.bald": {"refund": 120, "hair": "bald"},
+           "hair.band": {"refund": 120, "hair": "band"}, "gear.number": {"refund": 100, "num": True}}
 
 LEVELS = {"xp": 40, "coins": 20}             # level n at 40·n·(n-1) XP in all; a level-up pays 20 × the new level
 TITLES = [[1, "Rookie"], [4, "Starter"], [7, "Captain"], [10, "All-Star"], [15, "MVP"], [20, "Legend"],
@@ -210,6 +239,8 @@ ACHIEVEMENTS = [
     ["mythic", "Mythic", "Own a mythic item", 500, "shop"],
     ["drop-day", "Drop day", "Complete a collab set", 300, "shop"],
     ["loaded", "Fully loaded", "Wear something in 6 slots at once", 150, "shop"],
+    ["fresh-face", "Fresh face", "Make your player your own in the Locker", 50, "shop"],
+    ["fit-check", "Fit check", "Save an outfit to your locker", 50, "shop"],
 ]
 
 # The gear the website's player doesn't have: (row, column) cells of the 20 x 35 player (sprites.BODY).
@@ -231,11 +262,13 @@ CATALOG_JSON = Path(__file__).resolve().parents[1] / "discord-bot" / "data" / "c
 
 def catalog() -> dict:
     """What app.js and the accounts server need: the sections, the items, the drops, how coins and XP are earned,
-    the levels, titles, free rewards and achievements."""
+    the levels, titles, free rewards and achievements, the free body choices, the locker's slots, and the items
+    that were retired (and what they're worth back)."""
     from tradecalc.coins import RULES
 
     return {"cats": CATEGORIES, "items": ITEMS, "rules": RULES, "rarity": RARITY, "drops": DROPS, "levels": LEVELS,
-            "titles": TITLES, "rewards": REWARDS, "achievements": ACHIEVEMENTS}
+            "titles": TITLES, "rewards": REWARDS, "achievements": ACHIEVEMENTS, "body": BODY, "fits": FITS,
+            "retired": RETIRED}
 
 
 def catalog_json() -> str:
@@ -256,7 +289,10 @@ def css() -> str:
         f".tc-bl > .tc-l4 {{ box-shadow: {_px(BAND, 'var(--hb)')}; }}",
         f".tc-bl > .tc-l5 {{ box-shadow: {_px(CHAIN, 'var(--ch, #ffd84a)')}; }}",
         f".tc-bl > .tc-l6 {{ box-shadow: {_px(WRIST, 'var(--wb, #ffffff)')}; }}",
-        ".tc-bl.m-hat > .tc-l1, .tc-bl.m-hat > .tc-l4 { display: none; }     /* under a hat: no hair, no headband */",
+        # under a hat: no headband, and only the hair below its brim (--brim: the hat's last row; the layer's
+        # pixel (x, y) sits at ((x + 1)em, (y + 1)em) from its own corner, so the cut is at (brim + 2)em)
+        ".tc-bl.m-hat > .tc-l4 { display: none; }",
+        ".tc-bl.m-hat > .tc-l1 { clip-path: polygon(-9em calc((var(--brim, 99) + 2) * 1em), 40em calc((var(--brim, 99) + 2) * 1em), 40em 60em, -9em 60em); }",
         f".m-coin > i {{ box-shadow: {frames[0]}; }}",
         f".m-coin.m-spin > i {{ animation: m-coin .9s steps(1) infinite; }}",
         f"@keyframes m-coin {{ {steps} }}",

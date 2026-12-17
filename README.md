@@ -86,19 +86,29 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
 - **The Shop** (fifth tab). Every finished week pays coins: 20 for playing it (10 when it's a second loss in a
   row or more, so less but never nothing, and never taken away), 80 for a win, 40 for a tie, 25 more for two wins
   in a row, 50 more for three or more, 25 for the week's top score and 25 for an upset win (under 45% to win
-  before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, hair and its colour,
-  shades, a headband, a chain, sweatbands, your own number and a glow. What you buy shows on your player all over
-  the app (on the court: hair and shades). Coins are the same for everyone; what you buy is saved on your phone.
+  before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, Shop hairstyles and dyes,
+  Shop skins (a ghost, a robot, a golden statue…), shades, a headband, a chain, sweatbands and a glow. What you
+  buy shows on your player all over the app (on the court: skin, hair, its colour, shades and beard). Coins are
+  the same for everyone.
+- **The Locker** (sixth tab) is your profile: a pixel locker room in your team's colours. The mirror opens
+  **Dress up**, your locker keeps six saved outfits ("fits", one tap to wear), and the trophy shelf fills up with
+  achievements. Who your player is costs nothing: 10 skin tones, 13 hairstyles, 8 natural hair colours, a beard
+  (stubble, goatee, full beard or chops) and a number from 0 to 99. Dress up works like a doll maker: pick a part
+  on the left, its choices run beside it, and your player on a pedestal wears each one as you tap it. Things
+  you don't own yet can be tried on, with their price, and bought in two taps; there's undo, a shuffle, and a
+  save into one of the six slots. A newly connected account makes its player first ("Create your player"). The
+  five basic hairstyles and the number the Shop used to sell are free now: whoever bought them got the coins
+  back and kept the look.
 - **Accounts:** everyone creates their own account in the app, with a username and a password, and signs in with
   it on any phone. The phone's password manager can save it. Then you connect the account to your ESPN team, once:
   type your team's code, three words like `rocket-maple-tiger` that the commissioner sends each owner. No code?
   You can instead set your team's ESPN abbreviation to a 4-letter code the app shows, for a minute. Forgot your
-  password? Your team's code sets a new one. The connection follows your ESPN account to every future season. Your
-  profile has a level and an XP bar (every coin you earn is XP, plus achievements), a reward track (free items
-  at levels 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25 and 30) and 24 achievements. Each level pays coins. Everyone
-  sees what your player wears.
-- **The Shop** grades its 105 items common, rare, epic, legendary and mythic. The better grades unlock with your
-  level (rare at 3, epic at 5, legendary at 8, mythic at 12). Hats, face pieces, capes and wings, pets,
+  password? Your team's code sets a new one. The connection follows your ESPN account to every future season. The
+  Locker has your level and an XP bar (every coin you earn is XP, plus achievements), a reward track (free items
+  at levels 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25 and 30) and 26 achievements. Each level pays coins. Everyone
+  sees your player and what it wears.
+- **The Shop** grades its 110 items common, rare, epic, legendary and mythic. The better grades unlock with your
+  level (rare at 3, epic at 5, legendary at 8, mythic at 12). Hats, face pieces, capes and wings, pets, skins,
   patterned and animated jerseys, rocket boots and particle auras join the jerseys and shoes. **Drops** are
   collab sets from invented partners (Moon Base 9, Pixel Pizza Co., Koi Garden, Dino Park, Tape Deck Records).
 - **Sound**, like a 90s arcade basketball game: the dribble, the swish, the clank off the rim, slam dunks, the

@@ -1,7 +1,7 @@
 """The phone app: a small web app (mobile/) that people open from a link and add to their home screen, where it
 runs full screen with its own icon on iPhone and Android. GitHub Pages serves it for free.
 
-It shows the home league the way the website does, sized for a phone, in five tabs (with a 90s arcade game's
+It shows the home league the way the website does, sized for a phone, in six tabs (with a 90s arcade game's
 sound, made in the phone: mobile/sound.js):
   Game    this week's matchup as the live court (the Matchup tab's court; the phone reads ESPN's box scores
           itself, so every point is a basket as it happens), the projected final and the weeks still to play
@@ -10,8 +10,11 @@ sound, made in the phone: mobile/sound.js):
   Table   the standings with the record each team was expected to have, and the season forecast
   Heat    the Heat check: every team as its pixel player, on fire or under a cloud
   Shop    coins for wins and streaks (coins.py) buy your pixel player's look: graded items, drops (shop.py);
-          with the accounts server (API_URL: discord-bot/src/accounts.js) you sign in with your ESPN team,
-          climb levels, earn achievements, and everyone sees your outfit
+          with the accounts server (API_URL: discord-bot/src/accounts.js) you sign in with your own account,
+          connected to your ESPN team, climb levels, earn achievements, and everyone sees your outfit
+  Locker  your profile: a locker room where the mirror opens Dress up (pick skin tone, hair, beard and number
+          for free, then dress the player in what you own, doll-maker style), your locker keeps outfits, and
+          your level, rewards, achievements and seasons follow
 Every team gets a recap of each finished week (its score, its best players, the coins it earned and any trade,
 played out at center court: recap.py), from the Game tab, a finished week's scores or the Shop.
 
@@ -52,7 +55,8 @@ ICON_BALL = [".........KKK.........", "......KKKLSOKKK......", ".....KLLLOSOOOOK
              "...KSSOOOOSooooSSK...", "....KOOOOOSoooooK....", ".....KOOOoSooooK.....", "......KKKoSoKKK......",
              ".........KKK........."]
 
-# The tab bar's and the top bar's little pictures (9 x 9, drawn in the text colour).
+# The tab bar's and the top bar's little pictures (9 x 9, drawn in the text colour); the Locker's Dress up draws
+# DRESS_GLYPHS itself (app.js glyph()).
 GLYPHS = {
     "game": ["...###...", ".##.#.##.", ".#.#.#.#.", "#..#.#..#", "#########", "#..#.#..#", ".#.#.#.#.", ".##.#.##.",
              "...###..."],
@@ -72,7 +76,32 @@ GLYPHS = {
               "....#...."],
     "mute": ["....#....", "...##....", "..###....", "#####.#.#", "#####..#.", "#####.#.#", "..###....", "...##....",
              "....#...."],
+    "locker": [".#######.", ".#.....#.", ".#.###.#.", ".#.....#.", ".#.###.#.", ".#...#.#.", ".#...#.#.", ".#.....#.",
+               ".#######."],
+    # Dress up: a part to change, then undo, shuffle, save, done, scroll and locked
+    "skin": ["..#####..", ".#.....#.", "#..#.#..#", "#.......#", "#.#...#.#", "#..###..#", ".#.....#.", "..#####..", "........."],
+    "hair": ["..#####..", ".#######.", "####.####", "##.....##", "#..#.#..#", "#.......#", ".#.###.#.", "..#####..", "........."],
+    "dye": ["....#....", "...###...", "..#####..", ".#######.", ".##.####.", ".#..####.", ".#######.", "..#####..", "........."],
+    "beard": ["..#####..", ".#.....#.", ".#.#.#.#.", ".#.....#.", ".##...##.", ".##.#.##.", "..#####..", "...###...", "........."],
+    "num": ["..#...#..", "..#...#..", "#########", "..#...#..", "..#...#..", "#########", "..#...#..", "..#...#..", "........."],
+    "kit": [".##...##.", "###...###", "#.#####.#", "#.......#", ".#.....#.", ".#.....#.", ".#.....#.", ".#######.", "........."],
+    "shoes": [".........", ".###.....", ".#.##....", ".#..###..", ".#....###", "#########", "#########", ".........", "........."],
+    "hat": [".........", "...###...", "..#####..", ".###.###.", ".#######.", "#########", "#####....", ".........", "........."],
+    "face": [".........", ".........", "#########", "####.####", "###...###", ".#.....#.", ".........", ".........", "........."],
+    "back": ["#.......#", "##.....##", "###...###", "####.####", "#########", ".#######.", "..##.##..", "...#.#...", "........."],
+    "pet": [".#.....#.", ".##...##.", ".#######.", ".#.###.#.", ".#######.", "..##.##..", "..#####..", "...###...", "........."],
+    "gear": ["#.......#", ".#.....#.", "..#...#..", "...#.#...", "....#....", "...###...", "..#####..", "...###...", "........."],
+    "aura": ["....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", ".###.###.", ".#.....#.", "........."],
+    "undo": ["...#.....", "..##.....", ".#######.", "..##....#", "...#....#", "........#", ".......#.", "..#####..", "........."],
+    "dice": ["#########", "#.......#", "#.#...#.#", "#.......#", "#...#...#", "#.......#", "#.#...#.#", "#.......#", "#########"],
+    "save": ["#######..", "#.#..#.#.", "#.####..#", "#.......#", "#.#####.#", "#.#...#.#", "#.#...#.#", "#.#####.#", "#########"],
+    "done": ["....#....", "...##....", "..#######", ".########", "..#######", "...##....", "....#....", ".........", "........."],
+    "up": [".........", "....#....", "...###...", "..#####..", ".#######.", "#########", ".........", ".........", "........."],
+    "down": [".........", ".........", ".........", "#########", ".#######.", "..#####..", "...###...", "....#....", "........."],
+    "lock": ["..#####..", ".##...##.", ".#.....#.", "#########", "####.####", "####.####", "#########", "#########", "........."],
 }
+DRESS_GLYPHS = ["skin", "hair", "dye", "beard", "num", "kit", "shoes", "hat", "face", "back", "pet", "gear", "aura", "undo",
+                "dice", "save", "done", "up", "down", "lock"]
 
 
 def icon_grid(n: int = 32) -> list[str]:
@@ -117,7 +146,7 @@ def art() -> dict:
     from tradecalc.ui import sprites as S
 
     return {"skins": S.SKINS, "hair": S.HAIR_COLORS, "hairTop": S.HAIR_TOP, "faces": sorted(S.FACES),
-            "size": [S.W, S.H], "flame": [S.FLAME_W, S.FLAME_H]}
+            "size": [S.W, S.H], "flame": [S.FLAME_W, S.FLAME_H], "glyphs": {g: GLYPHS[g] for g in DRESS_GLYPHS}}
 
 
 def app_data(state, pre: dict | None = None, recap_tables: dict | None = None) -> dict:

@@ -25,6 +25,10 @@
    "Pets"
   ],
   [
+   "skin",
+   "Skins"
+  ],
+  [
    "hair",
    "Hair"
   ],
@@ -556,7 +560,8 @@
    "level": 1,
    "art": "i-hat-snapback",
    "layer": "tc-l8",
-   "top": 2
+   "top": 2,
+   "brim": 7
   },
   {
    "id": "hat.beanie",
@@ -569,7 +574,8 @@
    "level": 1,
    "art": "i-hat-beanie",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 7
   },
   {
    "id": "hat.party",
@@ -583,7 +589,8 @@
    "reward": 2,
    "art": "i-hat-party",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 6
   },
   {
    "id": "hat.chef",
@@ -596,7 +603,8 @@
    "level": 3,
    "art": "i-hat-chef",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 7
   },
   {
    "id": "hat.catears",
@@ -624,7 +632,8 @@
    "drop": "pizza",
    "art": "i-hat-delivery",
    "layer": "tc-l8",
-   "top": 2
+   "top": 2,
+   "brim": 7
   },
   {
    "id": "hat.headphones",
@@ -652,7 +661,8 @@
    "level": 5,
    "art": "i-hat-propeller",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 7
   },
   {
    "id": "hat.wizard",
@@ -665,7 +675,8 @@
    "level": 5,
    "art": "i-hat-wizard",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 7
   },
   {
    "id": "hat.viking",
@@ -679,7 +690,8 @@
    "reward": 8,
    "art": "i-hat-viking",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 7
   },
   {
    "id": "hat.dinohood",
@@ -693,7 +705,8 @@
    "drop": "dino",
    "art": "i-hat-dinohood",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 12
   },
   {
    "id": "hat.crown",
@@ -707,7 +720,8 @@
    "reward": 10,
    "art": "i-hat-crown",
    "layer": "tc-l8",
-   "top": 0
+   "top": 0,
+   "brim": 6
   },
   {
    "id": "hat.astronaut",
@@ -721,7 +735,8 @@
    "drop": "moonbase",
    "art": "i-hat-astronaut",
    "layer": "tc-l8",
-   "top": 2
+   "top": 2,
+   "brim": 13
   },
   {
    "id": "hat.halo",
@@ -1049,54 +1064,132 @@
    "layer": "tc-lp"
   },
   {
-   "id": "hair.crop",
+   "id": "skin.ghost",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Ghost",
+   "price": 260,
+   "value": [
+    "#e8f1fb",
+    "#b9cbe0"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "skin.zombie",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Zombie",
+   "price": 300,
+   "value": [
+    "#9bb58a",
+    "#6f8a5e"
+   ],
+   "rarity": "rare",
+   "level": 3
+  },
+  {
+   "id": "skin.martian",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Martian",
+   "price": 550,
+   "value": [
+    "#7ed957",
+    "#4e9a33"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "skin.robot",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Robot",
+   "price": 700,
+   "value": [
+    "#c9ced6",
+    "#8a949e"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "skin.nebula",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Nebula",
+   "price": 800,
+   "value": [
+    "#9b6bea",
+    "#6a3fb5"
+   ],
+   "rarity": "epic",
+   "level": 5
+  },
+  {
+   "id": "skin.gold",
+   "cat": "skin",
+   "slot": "skin",
+   "name": "Golden statue",
+   "price": 1500,
+   "value": [
+    "#ffd84a",
+    "#c98f00"
+   ],
+   "rarity": "legendary",
+   "level": 8
+  },
+  {
+   "id": "hair.bowl",
    "cat": "hair",
    "slot": "hair",
-   "name": "Crop",
+   "name": "Bowl cut",
    "price": 120,
-   "value": "crop",
+   "value": "bowl",
    "rarity": "common",
    "level": 1
   },
   {
-   "id": "hair.hitop",
+   "id": "hair.pompadour",
    "cat": "hair",
    "slot": "hair",
-   "name": "Hi-top",
-   "price": 150,
-   "value": "hitop",
-   "rarity": "common",
-   "level": 1
+   "name": "Pompadour",
+   "price": 260,
+   "value": "pompadour",
+   "rarity": "rare",
+   "level": 3
   },
   {
-   "id": "hair.afro",
+   "id": "hair.spacebuns",
    "cat": "hair",
    "slot": "hair",
-   "name": "Afro",
-   "price": 150,
-   "value": "afro",
-   "rarity": "common",
-   "level": 1
+   "name": "Space buns",
+   "price": 280,
+   "value": "spacebuns",
+   "rarity": "rare",
+   "level": 3
   },
   {
-   "id": "hair.bald",
+   "id": "hair.spikes",
    "cat": "hair",
    "slot": "hair",
-   "name": "Clean shave",
-   "price": 120,
-   "value": "bald",
-   "rarity": "common",
-   "level": 1
+   "name": "Super spikes",
+   "price": 600,
+   "value": "spikes",
+   "rarity": "epic",
+   "level": 5
   },
   {
-   "id": "hair.band",
+   "id": "hair.megafro",
    "cat": "hair",
    "slot": "hair",
-   "name": "Crop and band",
-   "price": 120,
-   "value": "band",
-   "rarity": "common",
-   "level": 1
+   "name": "Mega fro",
+   "price": 750,
+   "value": "megafro",
+   "rarity": "epic",
+   "level": 5
   },
   {
    "id": "dye.blond",
@@ -1165,16 +1258,6 @@
    "name": "Silver",
    "price": 150,
    "value": "#c9ced6",
-   "rarity": "common",
-   "level": 1
-  },
-  {
-   "id": "gear.number",
-   "cat": "gear",
-   "slot": "number",
-   "name": "Your number",
-   "price": 100,
-   "value": null,
    "rarity": "common",
    "level": 1
   },
@@ -1734,6 +1817,171 @@
    "Wear something in 6 slots at once",
    150,
    "shop"
+  ],
+  [
+   "fresh-face",
+   "Fresh face",
+   "Make your player your own in the Locker",
+   50,
+   "shop"
+  ],
+  [
+   "fit-check",
+   "Fit check",
+   "Save an outfit to your locker",
+   50,
+   "shop"
   ]
- ]
+ ],
+ "body": {
+  "skins": [
+   6,
+   5,
+   0,
+   1,
+   2,
+   7,
+   3,
+   8,
+   4,
+   9
+  ],
+  "hair": [
+   [
+    "crop",
+    "Crop"
+   ],
+   [
+    "buzz",
+    "Buzz cut"
+   ],
+   [
+    "shaved",
+    "Clean shave"
+   ],
+   [
+    "hitop",
+    "Hi-top"
+   ],
+   [
+    "afro",
+    "Afro"
+   ],
+   [
+    "curls",
+    "Curls"
+   ],
+   [
+    "mohawk",
+    "Mohawk"
+   ],
+   [
+    "cornrows",
+    "Cornrows"
+   ],
+   [
+    "bun",
+    "Top bun"
+   ],
+   [
+    "long",
+    "Long"
+   ],
+   [
+    "locs",
+    "Locs"
+   ],
+   [
+    "band",
+    "Crop + band"
+   ],
+   [
+    "bald",
+    "Shave + band"
+   ]
+  ],
+  "hc": [
+   [
+    0,
+    "Black"
+   ],
+   [
+    1,
+    "Dark brown"
+   ],
+   [
+    2,
+    "Brown"
+   ],
+   [
+    4,
+    "Chestnut"
+   ],
+   [
+    6,
+    "Auburn"
+   ],
+   [
+    7,
+    "Ginger"
+   ],
+   [
+    5,
+    "Blond"
+   ],
+   [
+    8,
+    "Grey"
+   ]
+  ],
+  "beards": [
+   [
+    "",
+    "Clean"
+   ],
+   [
+    "stubble",
+    "Stubble"
+   ],
+   [
+    "goatee",
+    "Goatee"
+   ],
+   [
+    "beard",
+    "Full beard"
+   ],
+   [
+    "chops",
+    "Chops"
+   ]
+  ]
+ },
+ "fits": 6,
+ "retired": {
+  "hair.crop": {
+   "refund": 120,
+   "hair": "crop"
+  },
+  "hair.hitop": {
+   "refund": 150,
+   "hair": "hitop"
+  },
+  "hair.afro": {
+   "refund": 150,
+   "hair": "afro"
+  },
+  "hair.bald": {
+   "refund": 120,
+   "hair": "bald"
+  },
+  "hair.band": {
+   "refund": 120,
+   "hair": "band"
+  },
+  "gear.number": {
+   "refund": 100,
+   "num": true
+  }
+ }
 }

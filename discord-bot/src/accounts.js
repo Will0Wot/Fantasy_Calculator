@@ -17,8 +17,10 @@
 // Scores are worked out from the morning snapshot (SNAPSHOT_URL) and the shop's catalog (CATALOG_URL, next to
 // it), both read from GitHub, so new items or a new season need no redeploy: XP is every coin the member's teams
 // ever earned plus achievement XP, a level takes catalog.levels.xp·n·(n-1) XP, each new level pays coins, and
-// levels and achievements hand out free items. Kept in KV (binding ACCOUNTS): one document per account, one
-// with every team's outfit (what the app dresses players in), and the signing secret.
+// levels and achievements hand out free items. Who the player is (a body: skin tone, hairstyle, hair colour,
+// beard, number) is free and checked against the catalog's choices; up to catalog.fits outfits are kept in the
+// account's locker. Kept in KV (binding ACCOUNTS): one document per account, one with every team's outfit and
+// body (what the app dresses players in), and the signing secret.
 
 import { makeCode, normCode } from "./words.js";
 
@@ -169,6 +171,8 @@ export function playAchievements(weeks) {        // a season's weeks (coins.py's
 
 function shopAchievements(doc, cat, items) {
   const own = doc.own.map((id) => items.get(id)).filter(Boolean), got = [];
+  if (doc.body) got.push("fresh-face");                                     // made the player their own
+  if ((doc.fits || []).some(Boolean)) got.push("fit-check");
   if (own.some((it) => it.price > 0)) got.push("fresh-fit");               // bought, not given
   if (own.length >= 10) got.push("collector");
   if (own.length >= 25) got.push("closet");
@@ -191,6 +195,25 @@ function seasonStats(snap, team) {               // this season so far, from the
   };
 }
 
+// Items the shop no longer sells (free in the Locker now): the coins they cost come back, and the look they gave
+// stays, in the body. Returns whether anything changed.
+export function retire(doc, cat) {
+  const R = cat.retired || {};
+  let changed = false;
+  for (const id of (doc.own || []).filter((x) => R[x])) {
+    changed = true;
+    const r = R[id], worn = Object.keys(doc.on || {}).find((slot) => doc.on[slot] === id);
+    doc.own = doc.own.filter((x) => x !== id);
+    doc.spent = Math.max(0, (doc.spent || 0) - (r.refund || 0));
+    if (!worn) continue;
+    delete doc.on[worn];
+    if (r.hair) doc.body = { ...(doc.body || {}), hair: r.hair };
+    if (r.num && /^\d{1,2}$/.test(String(doc.num ?? ""))) doc.body = { ...(doc.body || {}), num: String(doc.num) };
+  }
+  if ("num" in doc) { delete doc.num; changed = true; }   // the number is the body's now
+  return changed;
+}
+
 // Brings an account up to date with the snapshot: this season's numbers, new achievements, the items they and
 // new levels give. Changes `doc`; returns what is new ({ ach: [...], items: [...] }).
 export function progress(doc, snap, cat, team, day) {
@@ -198,6 +221,7 @@ export function progress(doc, snap, cat, team, day) {
   doc.ach = doc.ach || {};
   doc.seasons = doc.seasons || {};
   doc.rewards = doc.rewards || [];
+  retire(doc, cat);
   const season = String(snap.season || ""), fresh = { ach: [], items: [] };
   if (team !== null && team !== undefined) doc.seasons[season] = seasonStats(snap, team);
   const weeks = team === null || team === undefined ? [] :
@@ -217,8 +241,8 @@ export function progress(doc, snap, cat, team, day) {
   if (wins >= 25) got.add("wins-25");
   if (wins >= 50) got.add("wins-50");
 
-  const items = new Map((cat.items || []).map((x) => [x.id, x]));
-  const earn = (id) => { if (!doc.ach[id]) { doc.ach[id] = day; fresh.ach.push(id); } };
+  const items = new Map((cat.items || []).map((x) => [x.id, x])), known = new Set((cat.achievements || []).map((a) => a[0]));
+  const earn = (id) => { if (known.has(id) && !doc.ach[id]) { doc.ach[id] = day; fresh.ach.push(id); } };
   const grant = (id) => { if (items.has(id) && !doc.own.includes(id)) { doc.own.push(id); fresh.items.push(id); } };
   got.forEach(earn);
   for (let pass = 0; pass < 6; pass++) {         // items give achievements give XP give levels give items...
@@ -244,7 +268,9 @@ function view(ctx, doc, team, fresh) {           // what the app shows: the prof
     commissioner: isCommissioner(ctx, doc) || undefined,
     level: sc.level, title: title ? title[1] : "", xp: sc.xp, xpFrom: per * sc.level * (sc.level - 1), xpTo: per * (sc.level + 1) * sc.level,
     next, wallet: sc.wallet, coins: { earned: sc.earned, spent: sc.spent, career: sc.career, levels: sc.levels },
-    own: doc.own, on: doc.on || {}, num: doc.num || null, ach: doc.ach || {}, titles: sc.titles, seasons, fresh: fresh || { ach: [], items: [] },
+    own: doc.own, on: doc.on || {}, body: doc.body || null, num: (doc.body || {}).num || null,
+    fits: Array.from({ length: cat.fits || 6 }, (_, i) => (doc.fits || [])[i] || null),
+    ach: doc.ach || {}, titles: sc.titles, seasons, fresh: fresh || { ach: [], items: [] },
   };
 }
 
@@ -256,7 +282,7 @@ function isCommissioner(ctx, doc) {             // the owner of the commissioner
 async function syncLooks(ctx, doc, team, level) {   // the public document every phone dresses players from
   const L = (await getJson(ctx.env, looksKey(ctx))) || {}, before = JSON.stringify(L);
   const entry = team === null || team === undefined ? null :
-    { team, season: ctx.season, on: doc.on || {}, num: doc.num || null, tag: doc.tag, lvl: level };
+    { team, season: ctx.season, on: doc.on || {}, body: doc.body || null, num: (doc.body || {}).num || null, tag: doc.tag, lvl: level };
   for (const [k, e] of Object.entries(L)) {      // one entry per team: an older account's (or an older scheme's) goes
     if (k !== doc.uid && entry && e.team === entry.team && e.season === entry.season) delete L[k];
   }
@@ -323,7 +349,7 @@ async function signup(ctx, body, request) {
   if (!KEY.test(key)) return fail(400, "That password didn't come through: try again");
   if (await ctx.env.ACCOUNTS.get(userKey(ctx, user))) return fail(409, "That username is taken");
   const doc = { v: 2, uid: b64u(crypto.getRandomValues(new Uint8Array(9))), user, member: null, tag: await freeTag(ctx, user, null),
-                created: today(ctx), gen: 1, teams: {}, own: [], on: {}, num: null, spent: 0, ach: {}, seasons: {}, rewards: [] };
+                created: today(ctx), gen: 1, teams: {}, own: [], on: {}, body: null, fits: [], spent: 0, ach: {}, seasons: {}, rewards: [] };
   await setPassword(doc, key);
   await ctx.env.ACCOUNTS.put(userKey(ctx, user), doc.uid);
   return issue(ctx, doc);
@@ -452,17 +478,74 @@ async function buy(ctx, doc, body) {
   return json(await refresh(ctx, doc, true));
 }
 
-async function wear(ctx, doc, body) {
-  const items = new Map((ctx.cat.items || []).map((x) => [x.id, x])), on = {};
-  for (const [slot, id] of Object.entries(body.on || {})) {
+function cleanOn(ctx, doc, on) {                 // what's worn: items this account owns, each in its own slot
+  const items = new Map((ctx.cat.items || []).map((x) => [x.id, x])), out = {};
+  if (on === null || on === undefined) return { on: out };
+  if (typeof on !== "object" || Array.isArray(on)) return { error: "That outfit didn't come through" };
+  for (const [slot, id] of Object.entries(on)) {
+    if ((ctx.cat.retired || {})[id]) continue;   // an older app's (the item is free in the Locker now)
     const it = items.get(id);
-    if (!it || it.slot !== slot || !doc.own.includes(id)) return fail(400, "You can't wear " + (it ? it.name : "that") + " there");
-    on[slot] = id;
+    if (!it || it.slot !== slot || !doc.own.includes(id)) return { error: "You can't wear " + (it ? it.name : "that") + " there" };
+    out[slot] = id;
   }
-  const num = body.num === null || body.num === undefined ? null : String(body.num);
-  if (num !== null && (!/^\d{1,2}$/.test(num) || !doc.own.includes("gear.number"))) return fail(400, "That number can't be worn");
-  doc.on = on;
-  doc.num = num;
+  return { on: out };
+}
+
+export function cleanBody(cat, b) {             // who the player is: only the Locker's choices (null: the team's own look)
+  if (b === null || b === undefined) return { body: null };
+  if (typeof b !== "object" || Array.isArray(b)) return { error: "That look didn't come through" };
+  const B = cat.body || null, out = {};
+  const pick = (key, ok, what) => {
+    if (b[key] === undefined) return true;
+    if (!ok(b[key])) return false;
+    out[key] = b[key];
+    return true;
+  };
+  const among = (list, v) => (list || []).some((x) => x[0] === v);
+  if (!pick("skin", (v) => Number.isInteger(v) && (B ? B.skins.includes(v) : v >= 0 && v < 16))) return { error: "There's no such skin tone" };
+  if (!pick("hair", (v) => typeof v === "string" && (B ? among(B.hair, v) : /^[a-z]{2,12}$/.test(v)))) return { error: "There's no such hairstyle" };
+  if (!pick("hc", (v) => Number.isInteger(v) && (B ? among(B.hc, v) : v >= 0 && v < 16))) return { error: "There's no such hair colour" };
+  if (!pick("beard", (v) => typeof v === "string" && (B ? among(B.beards, v) : /^[a-z]{0,12}$/.test(v)))) return { error: "There's no such beard" };
+  if (b.num !== undefined && b.num !== null) {
+    if (!/^\d{1,2}$/.test(String(b.num))) return { error: "A number is 0 to 99" };
+    out.num = String(b.num);
+  }
+  return { body: out };
+}
+
+async function wear(ctx, doc, body) {            // { on, body }; an older app sends { on, num }
+  const o = cleanOn(ctx, doc, body.on);
+  if (o.error) return fail(400, o.error);
+  let look = doc.body || null;
+  if (body.body !== undefined) {
+    const b = cleanBody(ctx.cat, body.body);
+    if (b.error) return fail(400, b.error);
+    look = b.body;
+  } else if (body.num !== undefined) {
+    const num = body.num === null ? null : String(body.num);
+    if (num !== null && !/^\d{1,2}$/.test(num)) return fail(400, "That number can't be worn");
+    look = { ...(doc.body || {}) };
+    if (num === null) delete look.num; else look.num = num;
+  }
+  doc.on = o.on;
+  doc.body = look;
+  return json(await refresh(ctx, doc, true));
+}
+
+async function saveFit(ctx, doc, body) {         // { slot, fit: { on, body } } into the locker, or { slot, fit: null } out
+  const n = ctx.cat.fits || 6, slot = body.slot;
+  if (!Number.isInteger(slot) || slot < 0 || slot >= n) return fail(400, "There's no such slot in your locker");
+  const fits = Array.from({ length: n }, (_, i) => (doc.fits || [])[i] || null);
+  if (body.fit === null) fits[slot] = null;
+  else {
+    const f = body.fit && typeof body.fit === "object" ? body.fit : {};
+    const o = cleanOn(ctx, doc, f.on);
+    if (o.error) return fail(400, o.error);
+    const b = cleanBody(ctx.cat, f.body);
+    if (b.error) return fail(400, b.error);
+    fits[slot] = { on: o.on, body: b.body, at: today(ctx) };
+  }
+  doc.fits = fits;
   return json(await refresh(ctx, doc, true));
 }
 
@@ -474,9 +557,11 @@ async function retag(ctx, doc, body) {
   return json(await refresh(ctx, doc, true));
 }
 
-async function looks(ctx) {                      // every team's outfit this season: { teams: { id: { on, num, tag, lvl } } }
+async function looks(ctx) {                      // every team's player this season: { teams: { id: { on, body, num, tag, lvl } } }
   const L = (await getJson(ctx.env, looksKey(ctx))) || {}, teams = {};
-  for (const e of Object.values(L)) if (e.season === ctx.season) teams[e.team] = { on: e.on, num: e.num, tag: e.tag, lvl: e.lvl };
+  for (const e of Object.values(L)) {
+    if (e.season === ctx.season) teams[e.team] = { on: e.on, body: e.body || null, num: e.num, tag: e.tag, lvl: e.lvl };
+  }
   return json({ season: ctx.season, teams }, 200, { "Cache-Control": "public, max-age=30" });
 }
 
@@ -497,12 +582,14 @@ export async function handleApi(request, env) {
     if (path === "/api/reset" && post) return reset(ctx, body, request);
     const doc = await session(ctx, request);
     if (!doc) return fail(401, "Sign in again");
+    if (retire(doc, ctx.cat)) await putJson(env, acctKey(ctx, doc.uid), doc);   // before anything reads the closet
     if (path === "/api/link/code" && post) return linkCode(ctx, doc, body, request);
     if (path === "/api/link/start" && post) return linkStart(ctx, body, request);
     if (path === "/api/link/check" && post) return linkCheck(ctx, doc, body, request);
     if (path === "/api/me") return json(await refresh(ctx, doc));
     if (path === "/api/buy" && post) return buy(ctx, doc, body);
     if (path === "/api/wear" && post) return wear(ctx, doc, body);
+    if (path === "/api/fit" && post) return saveFit(ctx, doc, body);
     if (path === "/api/tag" && post) return retag(ctx, doc, body);
     if (path === "/api/admin/codes") return adminCodes(ctx, doc, body, false);
     if (path === "/api/admin/code" && post) return adminCodes(ctx, doc, body, true);
