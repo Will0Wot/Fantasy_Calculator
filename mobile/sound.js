@@ -461,6 +461,25 @@
     return 3.4;
   });
 
+  // levels and achievements
+  def("levelup", 1, (R, t, o, out) => {          // LEVEL UP: a run up two octaves, a held chord, a crash and a sparkle
+    const s = 0.055;
+    seq(R, out, t, s, "p25", 0.065, "C5:1 E5:1 G5:1 C6:1 E6:1 G6:1 C7:10");
+    seq(R, out, t + 6 * s, s, "p12", 0.035, "G6:10");
+    seq(R, out, t, s, "bass", 0.14, "C3:2 G3:2 C4:2 C3:10");
+    drum(R, out, "kick", t + 6 * s);
+    drum(R, out, "crash", t + 6 * s, 0.8);
+    FX.sparkle.fn(R, t + 6 * s + 0.1, {}, out);
+    return 16 * s + 0.9;
+  });
+  def("unlock", 0.5, (R, t, o, out) => {         // an achievement: a bright two-note chime and a sparkle
+    tone(R, out, { t, d: 0.16, f: "B5", wave: "p25", v: 0.065 });
+    tone(R, out, { t: t + 0.1, d: 0.45, f: "E6", wave: "p25", v: 0.07, vib: [6, 15] });
+    tone(R, out, { t: t + 0.1, d: 0.5, f: "E7", v: 0.035 });
+    FX.sparkle.fn(R, t + 0.14, {}, out);
+    return 0.7;
+  });
+
   // ------------------------------------------------------------------------------------------ the tunes
   // Two of the app's own: 16 steps a bar, 8 bars a loop. A part is "note:steps" ("-" rests), bars split by "|".
   function song(bpm, parts, drums, dv) {
@@ -731,7 +750,7 @@
     ["On fire", () => play("fire")], ["Rain cloud", () => play("rain")], ["Storm", () => play("thunder")],
     ["Coin", () => play("coin")], ["Cha-ching", () => play("buy")], ["Try it on", () => play("equip")],
     ["Recap", () => play("jingle")], ["Win", () => play("win")], ["Loss", () => play("loss")], ["Tie", () => play("tie")],
-    ["Trade", () => play("trade")],
+    ["Trade", () => play("trade")], ["Level up", () => play("levelup")], ["Achievement", () => play("unlock")],
   ];
 
   // ------------------------------------------------------------------------------------------ the checks

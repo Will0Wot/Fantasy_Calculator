@@ -77,30 +77,34 @@ def test_the_catalog_is_sound():
     cat = shop.catalog()
     json.dumps(cat)
     cats = {k for k, _ in cat["cats"]}
-    ids = [row[0] for row in cat["items"]]
+    ids = [it["id"] for it in cat["items"]]
     assert len(ids) == len(set(ids))
-    slots = {"kit", "shoes", "hair", "dye", "shades", "band", "chain", "wrist", "number", "aura"}
+    slots = {"kit", "shoes", "hair", "dye", "face", "hat", "back", "pet", "band", "chain", "wrist", "number", "aura"}
     hexa = re.compile(r"^#[0-9a-f]{6}$")
-    for id_, cat_, slot, name, price, value in cat["items"]:
-        assert id_.split(".")[0] in (cat_, slot) and cat_ in cats and slot in slots, id_
-        assert isinstance(price, int) and 0 < price <= 1000 and name, id_
+    for it in cat["items"]:
+        id_, slot, price, value = it["id"], it["slot"], it["price"], it["value"]
+        assert id_.split(".")[0] in (it["cat"], slot) and it["cat"] in cats and slot in slots, id_
+        assert isinstance(price, int) and it["name"], id_
+        assert price == 0 if it.get("reward") or it.get("ach") else 0 < price <= 4000, id_
         if slot == "kit":
             assert len(value) in (3, 4) and all(hexa.match(c) for c in value[:3]), id_
         elif slot == "shoes":
-            assert len(value) == 2 and all(hexa.match(c) for c in value), id_
+            assert len(value) in (2, 3) and all(hexa.match(c) for c in value[:2]), id_
         elif slot == "hair":
             assert value in sprites.HAIR, id_
         elif slot in ("dye", "band", "chain", "wrist"):
             assert hexa.match(value), id_
-    assert {row[1] for row in cat["items"]} == cats                 # no empty shelf
+    assert {it["cat"] for it in cat["items"]} == cats                 # no empty shelf
     assert all(n > 0 for _, n in cat["rules"]) and cat["rules"][0] == ["Play the week", C.PLAYED]
 
 
 def test_special_jerseys_have_their_effects_in_the_css():
     css = shop.css()
-    for id_, _, slot, _, _, value in shop.catalog()["items"]:
-        if slot == "kit" and len(value) == 4:
-            assert value[3] in ("chrome", "lava", "arcade"), id_
+    for it in shop.catalog()["items"]:
+        if it["slot"] == "kit" and len(it["value"]) == 4:
+            assert it["value"][3] in ("chrome", "lava", "arcade"), it["id"]
+        if it["slot"] == "shoes" and len(it["value"]) == 3:
+            assert it["value"][2] == "neon", it["id"]
     assert ".tc-l4" in css and ".tc-l5" in css and ".tc-l6" in css and "@keyframes m-coin" in css
     assert "<" not in css
 

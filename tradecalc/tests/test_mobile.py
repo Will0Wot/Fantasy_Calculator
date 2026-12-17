@@ -51,7 +51,7 @@ def test_build_writes_every_file_with_nothing_left_to_fill_in(site):
     for name in ("index.html", "app.css", "app.js", "sound.js", "court.js", "sw.js"):
         text = (out / name).read_text(encoding="utf-8")
         for mark in ("__V__", "__NAME__", "__SHORT__", "__NIGHT__", "__GLYPH_", "__ART__", "__SITE__", "__SPRITES__",
-                     "__VERSION__", "__SHELL__", "__SHOP__", "ZIGZAG0", "ZIGZAG1"):
+                     "__VERSION__", "__SHELL__", "__SHOP__", "__API__", "ZIGZAG0", "ZIGZAG1"):
             assert mark not in text, (name, mark)
     page = (out / "index.html").read_text(encoding="utf-8")
     assert "<title>Test League</title>" in page and 'rel="manifest"' in page and "apple-touch-icon.png" in page
@@ -138,6 +138,19 @@ def test_the_site_has_the_shop_tab_and_the_recap_show(site):
     assert "repeat(5, 1fr)" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
     app = (out / "app.js").read_text(encoding="utf-8")
     assert "const SHOP = " + json.dumps(shop.catalog(), separators=(",", ":")) + ";" in app
+
+
+def test_accounts_are_built_in_only_with_a_server(site, snap_file, tmp_path):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'id="acct-btn"' in page and 'id="acct"' in page and 'data-act="acct-close"' in page
+    assert page.split('id="acct-btn"')[1].split(">")[0].endswith(" hidden")          # shown by app.js with a server
+    app = (out / "app.js").read_text(encoding="utf-8")
+    assert f"const API = {json.dumps(M.API_URL)};" in app
+    M.build(tmp_path, snap_file, api="https://accounts.example/")
+    assert 'const API = "https://accounts.example";' in (tmp_path / "app.js").read_text(encoding="utf-8")
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert ".m-xp" in css and ".m-code" in css and ".m-r-legendary" in css and ".m-drop" in css
 
 
 # ------------------------------------------------------------------------------------------ the sound

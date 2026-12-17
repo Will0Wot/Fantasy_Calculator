@@ -2,9 +2,16 @@
 name = "fantasy-odds-bot"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
+workers_dev = true          # https://fantasy-odds-bot.fun-fantasy.workers.dev (the phone app's API_URL)
+preview_urls = false        # no public address per uploaded version
 
 [vars]
 # The data the bot answers from, committed every morning by the GitHub job (tradecalc discord).
 SNAPSHOT_URL = "https://raw.githubusercontent.com/Will0Wot/Fantasy_Calculator/main/discord-bot/data/snapshot.json"
 
 # Set once with: npx wrangler secret put DISCORD_PUBLIC_KEY   (the app's Public Key from the Discord Developer Portal)
+
+# The phone app's accounts (src/accounts.js): created once with `npx wrangler kv namespace create ACCOUNTS`.
+[[kv_namespaces]]
+binding = "ACCOUNTS"
+id = "b0d6d76268dd4f6993636ecf0522d534"

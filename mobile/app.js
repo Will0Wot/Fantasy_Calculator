@@ -6,7 +6,8 @@
      Scores  every matchup of a week: live, final or ahead, and the week's trades
      Table   standings with expected records, and the season forecast
      Heat    every team as its pixel player, on fire or under a cloud
-     Shop    the coins every team earns (in the snapshot) buy your player's look (kept on this phone)
+     Shop    the coins every team earns buy your player's look: with accounts (API) your ESPN-linked account keeps
+             your level, coins and closet and everyone sees your outfit; without them, purchases stay on this phone
    Every finished week has a recap for every team (its score, best players, coins and trades, played out like a
    game's results screen), and every trade plays at center court.
    While NBA games are on, the app looks at ESPN every 40 seconds (plays.js turns the box scores into
@@ -18,9 +19,10 @@
   const ART = __ART__;
   const SHOP = __SHOP__;
   const SITE = __SITE__;
+  const API = __API__;                           // the accounts server ("" until it's online: the app then works without accounts)
   const VERSION = document.documentElement.getAttribute("data-v") || "dev";
   const MIN = 60e3;
-  const API = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/";
+  const ESPN_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/";
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const TONE = { fire: "tc-hot-t", hot: "tc-hot-t", rain: "tc-cold-t", storm: "tc-cold-t" };
   const MY_TZ = (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "America/New_York";
@@ -39,7 +41,7 @@
     tab: "game", watch: null, week: null,
     table: "standings", scores: {}, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
     cat: "kit", tryOn: null, confirm: null, confirmTimer: 0, ward: null, jobs: [], showGen: 0, skipping: false, fresh: null,
-    stest: 0,
+    stest: 0, acct: null, looks: null, login: null, wearTimer: 0, loginTimer: 0,
   };
   const SND = window.TCSound || null;           // sound.js; nothing plays until the first tap, or when it's switched off
   const sfx = (n, o) => { if (SND && !S.skipping) SND.play(n, o); };
@@ -94,7 +96,7 @@
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
     try {
-      const r = await fetch(API + E.season + "/segments/0/leagues/" + E.league_id + "?" + qs,
+      const r = await fetch(ESPN_URL + E.season + "/segments/0/leagues/" + E.league_id + "?" + qs,
                             { headers: { "x-fantasy-filter": JSON.stringify(filter) }, cache: "no-store", signal: ctl ? ctl.signal : undefined });
       if (!r.ok) throw new Error("ESPN answered " + r.status);
       return await r.json();
@@ -137,28 +139,38 @@
 
   // ------------------------------------------------------------------------------------------ pixel players
   // The website's players (sprites.baller): the snapshot has each team's look and kit; the stylesheet has the art.
-  // Your team wears what it bought in the Shop (kept on this phone); every other team wears its own.
+  // A team wears what it has on in the Shop: with accounts (API), its account's outfit, which everyone sees; without
+  // them, only your team, from what was bought on this phone.
   const baseLook = (t, i) => ((app().looks || {})[String(t)] || [])[i || 0] || ["crop", 2, 0, 0, "23"];
   const baseKit = (t) => (app().kits || {})[String(t)] || ["#00a3ad", "#00737a", "#f4efe1", "#f4efe1", "#5b2a86", "#ffffff"];
 
-  function dressed(t, w) {                       // [look, kit, gear]; w: what the player wears (default: yours, from the Shop)
-    const look = baseLook(t, 0).slice(), kit = baseKit(t).slice(), gear = {};
-    if (!w) {
-      if (t !== S.team) return [look, kit, gear];
-      w = wardrobe(t);
+  function wearing(t) {                          // { on: {slot: id}, num } for team t's player, or null for its team kit
+    if (API) {
+      if (S.acct && S.acct.team === t) return { on: S.acct.on || {}, num: S.acct.num };
+      const L = S.looks && S.looks[String(t)];
+      return L ? { on: L.on || {}, num: L.num } : null;
     }
+    return t === S.team ? wardrobe(t) : null;
+  }
+
+  function dressed(t, w) {                       // [look, kit, gear]; w: what the player wears (default: what team t has on)
+    const look = baseLook(t, 0).slice(), kit = baseKit(t).slice(), gear = {};
+    if (!w && !(w = wearing(t))) return [look, kit, gear];
     const on = w.on || {};
-    const val = (slot) => { const it = item(on[slot]); return it && it.slot === slot ? it.value : null; };
-    const k = val("kit"), sh = val("shoes"), band = val("band");
-    if (k) { kit[0] = k[0]; kit[1] = k[1]; kit[2] = k[2]; if (k[3]) gear.fx = k[3]; }
-    if (sh) { kit[3] = sh[0]; kit[4] = sh[1]; }
-    if (val("hair")) look[0] = val("hair");
-    if (val("dye")) look[2] = val("dye");
-    if (val("shades")) look[3] = 1;
-    if (band) { kit[5] = band; gear.band = 1; }
-    if (val("chain")) gear.chain = val("chain");
-    if (val("wrist")) gear.wrist = val("wrist");
-    if (val("aura")) gear.aura = val("aura");
+    const get = (slot) => { const it = item(on[slot]); return it && it.slot === slot ? it : null; };
+    const k = get("kit"), sh = get("shoes"), fc = get("face"), hat = get("hat"), au = get("aura");
+    if (k) { kit[0] = k.value[0]; kit[1] = k.value[1]; kit[2] = k.value[2]; if (k.value[3]) gear.fx = k.value[3]; if (k.art) gear.pattern = k.art; }
+    if (sh) { kit[3] = sh.value[0]; kit[4] = sh.value[1]; if (sh.value[2]) gear.shfx = sh.value[2]; if (sh.art) gear.feet = sh.art; }
+    if (get("hair")) look[0] = get("hair").value;
+    if (get("dye")) look[2] = get("dye").value;
+    if (fc) { if (fc.value === true) look[3] = 1; else gear.face = fc.art; }
+    if (hat) { gear.hat = hat.art; gear.hatTop = hat.top || 0; gear.hatHair = !!hat.hair; }
+    if (get("back")) gear.back = get("back").art;
+    if (get("pet")) gear.pet = get("pet").art;
+    if (au) { if (au.art) gear.sparkle = au.art; else gear.aura = au.value; }
+    if (get("band")) { kit[5] = get("band").value; gear.band = 1; }
+    if (get("chain")) { gear.chain = get("chain").value; gear.chainArt = get("chain").art || ""; }
+    if (get("wrist")) gear.wrist = get("wrist").value;
     if (item(on.number) && /^\d{1,2}$/.test(String(w.num))) look[4] = String(w.num);
     return [look, kit, gear];
   }
@@ -172,22 +184,29 @@
       ";--she:" + kit[4] + ";--hb:" + (kit[5] || "#ffffff") + (g.chain ? ";--ch:" + g.chain : "") + (g.wrist ? ";--wb:" + g.wrist : "");
     const digits = [...num].map((ch, i) => '<i class="tc-n tc-n' + (num.length === 2 ? i + 1 : 0) + " tc-d" + esc(ch) + '"></i>').join("");
     const f = ART.faces.includes(face) ? face : "ready";
-    const fx = (g.fx ? " m-fx m-fx-" + g.fx : "") + (g.aura ? " m-aura m-aura-" + g.aura : "");
+    const fx = (g.fx ? " m-fx m-fx-" + g.fx : "") + (g.shfx ? " m-shfx m-shfx-" + g.shfx : "") + (g.aura ? " m-aura m-aura-" + g.aura : "") +
+      (g.hat && !g.hatHair ? " m-hat" : "");
+    const L = (cls, art) => '<i class="' + cls + (art ? " " + esc(art) : "") + '"></i>';     // a layer, and the piece it draws
     return '<span class="tc-px tc-bl tc-h-' + esc(hair) + " tc-m-" + f + esc(fx) + '" style="' + esc(style) + '" aria-hidden="true">' +
-      '<i class="tc-l0"></i><i class="tc-l1"></i><i class="tc-l2"></i>' + (shades ? '<i class="tc-l3"></i>' : "") +
-      (g.band ? '<i class="tc-l4"></i>' : "") + (g.chain ? '<i class="tc-l5"></i>' : "") + (g.wrist ? '<i class="tc-l6"></i>' : "") + digits + "</span>";
+      (g.back ? L("tc-lb", g.back) : "") + '<i class="tc-l0"></i>' + (g.pattern ? L("tc-l7", g.pattern) : "") + (g.feet ? L("tc-lf", g.feet) : "") +
+      '<i class="tc-l1"></i><i class="tc-l2"></i>' + (shades ? '<i class="tc-l3"></i>' : "") + (g.face ? L("tc-l9", g.face) : "") +
+      (g.band ? '<i class="tc-l4"></i>' : "") + (g.hat ? L("tc-l8", g.hat) : "") + (g.chain ? L("tc-l5", g.chainArt) : "") +
+      (g.wrist ? '<i class="tc-l6"></i>' : "") + digits + (g.sparkle ? L("tc-lx", g.sparkle) : "") + (g.pet ? L("tc-lp", g.pet) : "") + "</span>";
   }
   const player = (t, mood, w) => { const [look, kit, gear] = dressed(t, w); return baller(look, mood, kit, gear); };
-  const hairTop = (look) => (ART.hairTop[look[0]] === undefined ? 4 : ART.hairTop[look[0]]);
+  function topOf(look, gear) {                   // the player's first row: its hair, or the hat over it
+    const hair = ART.hairTop[look[0]] === undefined ? 4 : ART.hairTop[look[0]], g = gear || {};
+    return g.hat ? (g.hatHair ? Math.min(hair, g.hatTop) : g.hatTop) : hair;
+  }
 
   function face(t, mood) {                       // the player's head and shoulders, for lists
-    const [look, kit, gear] = dressed(t), top = Math.max(0, hairTop(look) - 1);
+    const [look, kit, gear] = dressed(t), top = Math.max(0, topOf(look, gear) - 1);
     return '<span class="m-face" aria-hidden="true">' + baller(look, mood || "ready", kit, gear).replace('style="', 'style="top:-' + top + "em;") + "</span>";
   }
 
-  function courtLooks(t) {                       // the court's two players: yours with the hair, colour and shades it bought
+  function courtLooks(t) {                       // the court's two players: the first with the hair, colour and shades its team has on
     const looks = ((app().looks || {})[String(t)] || []).map((l) => l.slice());
-    if (t === S.team && looks[0]) { const l = dressed(t)[0]; looks[0][0] = l[0]; looks[0][2] = l[2]; looks[0][3] = l[3]; }
+    if (looks[0] && wearing(t)) { const l = dressed(t)[0]; looks[0][0] = l[0]; looks[0][2] = l[2]; looks[0][3] = l[3]; }
     return looks;
   }
 
@@ -216,7 +235,8 @@
     const el = $("#panel-game"), g = gameMatchup();
     S.gameGen++;
     if (g.a === null) {
-      el.innerHTML = '<div class="m-empty"><p>Pick your team to see your game.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
+      el.innerHTML = '<div class="m-empty"><p>Pick your team to see your game.</p>' + (API && !S.acct ? '<button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button> ' : "") +
+        '<button class="m-btn' + (API ? "" : " m-btn-hi") + '" type="button" data-menu="pick">Pick a team</button></div>';
       return;
     }
     if (g.b === null) {
@@ -488,7 +508,7 @@
   }
 
   function heatCard(f, i, playing) {             // ui/court.py's card
-    const t = f.team_id, [look, kit, gear] = dressed(t), top = hairTop(look);
+    const t = f.team_id, [look, kit, gear] = dressed(t), top = topOf(look, gear);
     let scene = "";
     if (f.state === "fire") scene += '<span class="tc-px tc-fire"><i></i></span>';
     else if (f.state === "hot") scene += '<span class="tc-px tc-embers"><i></i></span>';
@@ -526,13 +546,18 @@
   }
 
   // ------------------------------------------------------------------------------------------ the shop
-  // Coins: what a team has earned (the snapshot's, the same for everyone) less what it bought on this phone.
-  const ITEMS = new Map(SHOP.items.map(([id, cat, slot, nm, price, value]) => [id, { id, cat, slot, name: nm, price, value }]));
+  // Coins: what a team has earned less what it bought. With accounts (API) the server keeps both, levels unlock the
+  // better grades and everyone sees what you wear; without them, coins are the snapshot's (the same for everyone)
+  // less what this phone bought.
+  const ITEMS = new Map(SHOP.items.map((it) => [it.id, it]));
   const item = (id) => (typeof id === "string" && ITEMS.get(id)) || null;
-  const BASE = { kit: "Team colours", shoes: "Team pair", hair: "Your own", dye: "Natural", aura: "No glow" };
+  const BASE = { kit: "Team colours", shoes: "Team pair", hat: "No hat", face: "Bare face", back: "Nothing on", pet: "No pet",
+                 hair: "Your own", dye: "Natural", aura: "No aura" };
+  const RARE = { common: "Common", rare: "Rare", epic: "Epic", legendary: "Legendary", mythic: "Mythic" };
+  const ACH = new Map((SHOP.achievements || []).map(([id, nm, desc, xp, kind]) => [id, { id, name: nm, desc, xp, kind }]));
   const wKey = (t) => "shop." + (S.snap.season || "") + "." + t;
 
-  function wardrobe(t) {                         // what a team owns and wears on this phone: { own, on: {slot: id}, num }
+  function wardrobe(t) {                         // what a team owns and wears on this phone (no accounts): { own, on: {slot: id}, num }
     if (S.ward && S.ward.t === t && S.ward.season === S.snap.season) return S.ward.w;
     const raw = store.get(wKey(t), null) || {};
     const own = (Array.isArray(raw.own) ? raw.own : []).filter((id, i, a) => item(id) && a.indexOf(id) === i);
@@ -548,88 +573,125 @@
   function saveWardrobe(t, w) {
     store.set(wKey(t), w);
     S.ward = null;
-    for (const tab of Object.keys(RENDER)) if (tab !== S.tab) S.dirty[tab] = true;      // your player is everywhere
+    dirtyOthers();
   }
+  function dirtyOthers() { for (const tab of Object.keys(RENDER)) if (tab !== S.tab) S.dirty[tab] = true; }   // your player is everywhere
 
   const earnedOf = (t) => (app().coins || {})[String(t)] || { total: 0, weeks: [] };
-  const spentOf = (w) => w.own.reduce((n, id) => n + item(id).price, 0);
-  const coinsLeft = (t) => Math.max(0, earnedOf(t).total - spentOf(wardrobe(t)));
+  const spentOf = (w) => w.own.reduce((n, id) => n + (item(id) ? item(id).price : 0), 0);
+
+  function closet(t) {                           // what the Shop works from: { own, on, num, left, earned, spent, level } (null: not yours)
+    if (API) {
+      const a = S.acct;
+      return a && a.team === t ? { own: a.own || [], on: a.on || {}, num: a.num || null, left: a.wallet, earned: a.coins.earned,
+                                   spent: a.coins.spent, level: a.level } : null;
+    }
+    if (t === null) return null;
+    const w = wardrobe(t), e = earnedOf(t), spent = spentOf(w);
+    return { own: w.own, on: w.on, num: w.num, left: Math.max(0, e.total - spent), earned: e.total, spent, level: null };
+  }
+  const coinsLeft = (t) => { const c = closet(t); return c ? c.left : 0; };
   const coin = (px, spin, id) => '<span class="tc-px m-coin' + (spin ? " m-spin" : "") + '"' + (id ? ' id="' + id + '"' : "") +
     ' style="font-size:' + px + 'px;width:8em;height:8em" aria-hidden="true"><i></i></span>';
-  const seenCoinsKey = (t) => "coinsSeen." + (S.snap.season || "") + "." + t;
+  const seenCoinsKey = (t) => "coinsSeen." + (API ? "acct" : S.snap.season || "") + "." + t;
+
+  function lockOf(it, c) {                       // why it can't be bought: a free level reward, an achievement's prize, a level to reach
+    if (it.reward) return "Free at level " + it.reward;
+    if (it.ach) return "Earned with " + ((ACH.get(it.ach) || {}).name || "an achievement");
+    if (c.level !== null && c.level < it.level) return "Unlocks at level " + it.level;
+    return "";
+  }
 
   function paintBadge() {                        // a dot on the Shop tab when new coins came in
-    const b = $("#tab-shop");
-    if (b && S.snap) b.classList.toggle("m-new", S.team !== null && earnedOf(S.team).total > store.get(seenCoinsKey(S.team), 0));
+    const b = $("#tab-shop"), c = S.snap && S.team !== null ? closet(S.team) : null;
+    if (b) b.classList.toggle("m-new", !!c && c.earned > store.get(seenCoinsKey(S.team), 0));
   }
 
   function renderShop() {
-    const el = $("#panel-shop");
-    if (S.team === null) {
-      el.innerHTML = '<div class="m-empty"><p>The shop is for teams: coins are earned by playing. Pick your team to spend its coins.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
+    const el = $("#panel-shop"), c = S.team === null ? null : closet(S.team);
+    if (!c) {
+      el.innerHTML = API
+        ? '<div class="m-empty"><p>Sign in to shop: your coins, items and level live in your account, and everyone sees what your player wears.</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button></div>'
+        : '<div class="m-empty"><p>The shop is for teams: coins are earned by playing. Pick your team to spend its coins.</p><button class="m-btn m-btn-hi" type="button" data-menu="pick">Pick your team</button></div>';
       return;
     }
-    const t = S.team, w = wardrobe(t), e = earnedOf(t), spent = spentOf(w), left = Math.max(0, e.total - spent);
-    if (!S.fresh || S.fresh.t !== t || S.fresh.total !== e.total) {   // new since the last visit: shown all this visit
-      S.fresh = { t, total: e.total, n: Math.max(0, e.total - store.get(seenCoinsKey(t), 0)) };
-      store.set(seenCoinsKey(t), e.total);
+    const t = S.team;
+    if (!S.fresh || S.fresh.t !== t || S.fresh.total !== c.earned) {   // new since the last visit: shown all this visit
+      S.fresh = { t, total: c.earned, n: Math.max(0, c.earned - store.get(seenCoinsKey(t), 0)) };
+      store.set(seenCoinsKey(t), c.earned);
     }
     const fresh = S.fresh.n;
     paintBadge();
-    const wallet = '<div class="m-wallet" role="group" aria-label="' + esc(n0(left) + " coins to spend: " + n0(e.total) + " earned, " + n0(spent) + " spent") + '">' +
-      coin(4, true, "wallet-coin") + '<div class="m-wallet-n"><span class="m-led" id="wallet-n">' + n0(left) + "</span><small>Coins" +
-      (fresh ? ' · <span class="m-new-coins">+' + n0(fresh) + " new</span>" : "") + '</small></div><div class="m-wallet-sub">Earned ' + n0(e.total) +
-      "<br>Spent " + n0(spent) + "</div></div>";
-    const cats = '<div class="m-cats" role="group" aria-label="Shop sections">' + SHOP.cats.map(([k, label]) =>
-      '<button class="m-chip" type="button" data-cat="' + k + '" aria-pressed="' + (S.cat === k) + '">' + esc(label) + "</button>").join("") + "</div>";
-    el.innerHTML = wallet + '<div class="tc-card m-dress">' + dressCard(t, w, left) + "</div>" + cats +
-      '<div class="m-items">' + itemCards(t, w, S.cat, left) + "</div>" + earnings(t, e);
+    const wallet = '<div class="m-wallet" role="group" aria-label="' + esc(n0(c.left) + " coins to spend: " + n0(c.earned) + " earned, " + n0(c.spent) + " spent") + '">' +
+      coin(4, true, "wallet-coin") + '<div class="m-wallet-n"><span class="m-led" id="wallet-n">' + n0(c.left) + "</span><small>Coins" +
+      (fresh ? ' · <span class="m-new-coins">+' + n0(fresh) + " new</span>" : "") + '</small></div><div class="m-wallet-sub">' +
+      (c.level !== null ? '<button class="m-lvl" type="button" data-act="account">Lv ' + c.level + "</button><br>" : "") + "Earned " + n0(c.earned) +
+      "<br>Spent " + n0(c.spent) + "</div></div>";
+    const cats = '<div class="m-cats" role="group" aria-label="Shop sections">' + [["drops", "Drops"]].concat(SHOP.cats).map(([k, label]) =>
+      '<button class="m-chip' + (k === "drops" ? " m-chip-drop" : "") + '" type="button" data-cat="' + k + '" aria-pressed="' + (S.cat === k) + '">' + esc(label) + "</button>").join("") + "</div>";
+    el.innerHTML = wallet + '<div class="tc-card m-dress">' + dressCard(t, c) + "</div>" + cats +
+      (S.cat === "drops" ? dropsView(t, c) : '<div class="m-items">' + itemCards(t, c, S.cat) + "</div>") + earnings(t, earnedOf(t));
   }
 
-  function dressCard(t, w, left) {               // your player, with what you're trying on
-    const it = item(S.tryOn), on = Object.assign({}, w.on);
+  function rarity(it) { return '<span class="m-rar m-rar-' + it.rarity + '">' + RARE[it.rarity] + "</span>"; }
+
+  function dressCard(t, c) {                     // your player, with what you're trying on
+    const it = item(S.tryOn), on = Object.assign({}, c.on);
     if (it) on[it.slot] = it.id;
     let bar;
-    if (!it) bar = '<p class="m-try-tip">Tap anything below to try it on. What you buy shows on your player all over the app (on the court: hair and shades).</p>';
+    if (!it) bar = '<p class="m-try-tip">Tap anything below to try it on. What you buy shows on your player all over the app' +
+      (API ? ", for everyone." : " (on the court: hair and shades).") + "</p>";
     else {
-      const price = "<span><b>" + esc(it.name) + "</b>" + coin(1.5) + " " + n0(it.price) + "</span>";
-      if (left >= it.price) {
+      const lock = lockOf(it, c);
+      const price = "<span><b>" + esc(it.name) + "</b>" + rarity(it) + (it.price && !lock ? coin(1.5) + " " + n0(it.price) : "") + "</span>";
+      if (lock) bar = '<div class="m-try">' + price + '<button class="m-btn" type="button" disabled>' + esc(lock) + "</button></div>";
+      else if (c.left >= it.price) {
         const sure = S.confirm === it.id;
         bar = '<div class="m-try">' + price + '<button class="m-btn m-btn-hi' + (sure ? " m-sure" : "") + '" type="button" data-act="buy">' + (sure ? "Tap to confirm" : "Buy") + "</button></div>";
-      } else bar = '<div class="m-try">' + price + '<button class="m-btn" type="button" disabled>Need ' + n0(it.price - left) + " more</button></div>";
+      } else bar = '<div class="m-try">' + price + '<button class="m-btn" type="button" disabled>Need ' + n0(it.price - c.left) + " more</button></div>";
     }
     return '<div class="tc-head"><span>' + esc(name(t)) + "</span><span>" + (it ? "Trying on" : "Your player") + "</span></div>" +
-      '<div class="m-stage"><div class="m-me">' + player(t, it ? "wow" : "happy", { on, num: w.num }) + "</div></div>" + bar + numberPicker(t, w);
+      '<div class="m-stage"><div class="m-me">' + player(t, it ? "wow" : "happy", { on, num: c.num }) + "</div></div>" + bar + numberPicker(t, c);
   }
 
-  function numberPicker(t, w) {
-    if (!w.own.includes("gear.number")) return "";
-    const n = w.num === null ? String(baseLook(t, 0)[4]) : w.num;
+  function numberPicker(t, c) {
+    if (!c.own.includes("gear.number")) return "";
+    const n = c.num === null ? String(baseLook(t, 0)[4]) : c.num;
     return '<div class="m-num-pick"><span>Your number</span><button class="m-chip" type="button" data-num="-1" aria-label="Number down">−</button>' +
       '<span class="m-led" aria-live="polite">' + esc(n) + '</span><button class="m-chip" type="button" data-num="1" aria-label="Number up">+</button></div>';
   }
 
-  function itemCards(t, w, cat, left) {
+  function itemCards(t, c, cat, list) {          // a section's items (or a drop's), each on your player
     const out = [];
-    const art = (on) => '<span class="m-item-art">' + player(t, "ready", { on, num: w.num }) + "</span>";
-    if (BASE[cat]) {                             // back to the team's own
-      const on = Object.assign({}, w.on);
+    const art = (on) => '<span class="m-item-art">' + player(t, "ready", { on, num: c.num }) + "</span>";
+    if (!list && BASE[cat]) {                    // back to the team's own
+      const on = Object.assign({}, c.on);
       delete on[cat];
-      const wearing = !w.on[cat];
-      out.push('<button class="m-item" type="button" data-off="' + cat + '" aria-pressed="false" aria-label="' + esc(BASE[cat] + (wearing ? ", wearing" : ", free")) + '">' + art(on) +
-        '<span class="m-item-nm">' + esc(BASE[cat]) + "</span>" + (wearing ? '<span class="m-tag m-tag-on">Wearing</span>' : '<span class="m-tag">Free</span>') + "</button>");
+      const bare = !c.on[cat];
+      out.push('<button class="m-item" type="button" data-off="' + cat + '" aria-pressed="false" aria-label="' + esc(BASE[cat] + (bare ? ", wearing" : ", free")) + '">' + art(on) +
+        '<span class="m-item-nm">' + esc(BASE[cat]) + "</span>" + (bare ? '<span class="m-tag m-tag-on">Wearing</span>' : '<span class="m-tag">Free</span>') + "</button>");
     }
-    for (const it of ITEMS.values()) {
-      if (it.cat !== cat) continue;
-      const on = Object.assign({}, w.on, { [it.slot]: it.id });
-      const owned = w.own.includes(it.id), wearing = w.on[it.slot] === it.id;
-      const tag = wearing ? '<span class="m-tag m-tag-on">Wearing</span>' : owned ? '<span class="m-tag">Owned</span>' :
-        '<span class="m-price' + (left < it.price ? " m-short" : "") + '">' + coin(1.5) + n0(it.price) + "</span>";
-      const label = it.name + (wearing ? ", wearing" + (it.cat === "gear" ? ": tap to take it off" : "") : owned ? ", owned: tap to wear it" : ", " + it.price + " coins: tap to try it on");
-      out.push('<button class="m-item" type="button" data-item="' + esc(it.id) + '" aria-pressed="' + (S.tryOn === it.id) + '" aria-label="' + esc(label) + '">' +
-        art(on) + '<span class="m-item-nm">' + esc(it.name) + "</span>" + tag + "</button>");
+    for (const it of list || [...ITEMS.values()].filter((x) => x.cat === cat)) {
+      const on = Object.assign({}, c.on, { [it.slot]: it.id });
+      const owned = c.own.includes(it.id), worn = c.on[it.slot] === it.id, lock = owned ? "" : lockOf(it, c);
+      const tag = worn ? '<span class="m-tag m-tag-on">Wearing</span>' : owned ? '<span class="m-tag">Owned</span>' :
+        lock ? '<span class="m-tag m-lock">' + esc(it.reward ? "Lv " + it.reward + " reward" : it.ach ? "Achievement" : "Lv " + it.level) + "</span>" :
+        '<span class="m-price' + (c.left < it.price ? " m-short" : "") + '">' + coin(1.5) + n0(it.price) + "</span>";
+      const label = it.name + ", " + RARE[it.rarity] + (worn ? ", wearing" + (it.cat === "gear" ? ": tap to take it off" : "") :
+        owned ? ", owned: tap to wear it" : lock ? ". " + lock + ": tap to try it on" : ", " + it.price + " coins: tap to try it on");
+      out.push('<button class="m-item m-r-' + it.rarity + '" type="button" data-item="' + esc(it.id) + '" aria-pressed="' + (S.tryOn === it.id) +
+        '" aria-label="' + esc(label) + '">' + art(on) + '<span class="m-item-nm">' + esc(it.name) + "</span>" + rarity(it) + tag + "</button>");
     }
     return out.join("");
+  }
+
+  function dropsView(t, c) {                     // the collabs: each a set, with how much of it you own
+    return (SHOP.drops || []).map((d) => {
+      const have = d.items.filter((id) => c.own.includes(id)).length, done = have === d.items.length;
+      return '<div class="m-drop' + (done ? " m-drop-done" : "") + '"><div class="m-drop-head"><span class="m-drop-x">Fun Fantasy ×</span><b>' + esc(d.name) +
+        '</b><span class="m-drop-n">' + have + "/" + d.items.length + (done ? " · Set complete" : "") + '</span></div><p class="m-drop-blurb">' + esc(d.blurb) +
+        '</p><div class="m-items">' + itemCards(t, c, null, d.items.map(item).filter(Boolean)) + "</div></div>";
+    }).join("");
   }
 
   function earnings(t, e) {
@@ -645,52 +707,58 @@
     return '<div class="m-h"><span>Your coins, week by week</span><b>Tap for the recap</b></div>' +
       (rows ? '<ul class="m-earns">' + rows + "</ul>" : '<p class="m-empty">' + (app().coins ? "Your first coins come when week 1 is over." :
         "Your coins arrive with the next morning update.") + "</p>") +
-      '<div class="m-h"><span>How coins are earned</span><b>Every week</b></div><ul class="m-rules">' + rules + "</ul>" +
-      '<p class="m-note">Coins come with the morning update and are the same for everyone. What you buy is saved on this phone.</p>';
+      '<div class="m-h"><span>How coins are earned</span><b>Every week</b></div><ul class="m-rules">' + rules +
+      (API ? "<li><span>Each new level (" + SHOP.levels.coins + " × the level)</span><b>Bonus</b></li>" : "") + "</ul>" +
+      '<p class="m-note">' + (API ? "Every coin you earn is XP too, so playing levels you up; better grades unlock as you climb (rare at " + SHOP.rarity.rare +
+        ", epic at " + SHOP.rarity.epic + ", legendary at " + SHOP.rarity.legendary + ", mythic at " + SHOP.rarity.mythic + ")."
+        : "Coins come with the morning update and are the same for everyone. What you buy is saved on this phone.") + "</p>";
+  }
+
+  function setOutfit(t, on, num) {               // what your player wears: on this phone, or in your account (everyone sees it)
+    if (!API) { const w = wardrobe(t); w.on = on; w.num = num; saveWardrobe(t, w); return; }
+    S.acct.on = on;
+    S.acct.num = num;
+    looksFromMe();
+    dirtyOthers();
+    clearTimeout(S.wearTimer);                   // a burst of taps (the number picker) goes as one
+    S.wearTimer = setTimeout(() => api("/api/wear", { on: S.acct.on, num: S.acct.num }).then(gotMe)
+      .catch((e) => { toast("Your outfit didn't save: " + e.message); refreshAccount(); }), 400);
   }
 
   function tapItem(id) {                         // not yours yet: try it on; yours: wear it (gear comes off with another tap)
-    const t = S.team, it = item(id);
-    if (t === null || !it) return;
-    const w = wardrobe(t);
+    const t = S.team, it = item(id), c = t === null ? null : closet(t);
+    if (!c || !it) return;
     S.confirm = null;
-    if (w.own.includes(id)) {
+    if (c.own.includes(id)) {
       S.tryOn = null;
-      if (w.on[it.slot] !== id) { w.on[it.slot] = id; sfx("equip"); }
-      else if (it.cat === "gear") { delete w.on[it.slot]; sfx("unequip"); }
-      saveWardrobe(t, w);
+      const on = Object.assign({}, c.on);
+      if (on[it.slot] !== id) { on[it.slot] = id; sfx("equip"); setOutfit(t, on, c.num); }
+      else if (it.cat === "gear") { delete on[it.slot]; sfx("unequip"); setOutfit(t, on, c.num); }
     } else { S.tryOn = S.tryOn === id ? null : id; sfx(S.tryOn ? "equip" : "unequip"); }
     renderShop();
   }
 
   function takeOff(slot) {
-    const t = S.team;
-    if (t === null) return;
-    const w = wardrobe(t);
+    const t = S.team, c = t === null ? null : closet(t);
+    if (!c) return;
     S.tryOn = null;
     S.confirm = null;
-    if (w.on[slot]) { delete w.on[slot]; saveWardrobe(t, w); sfx("unequip"); }
+    if (c.on[slot]) { const on = Object.assign({}, c.on); delete on[slot]; setOutfit(t, on, c.num); sfx("unequip"); }
     renderShop();
   }
 
   function bumpNumber(d) {
-    const t = S.team;
-    if (t === null) return;
-    const w = wardrobe(t);
-    if (!w.own.includes("gear.number")) return;
-    const cur = +(w.num === null ? baseLook(t, 0)[4] : w.num) || 0;
-    w.num = String((((cur + d) % 100) + 100) % 100);
-    w.on.number = "gear.number";
-    saveWardrobe(t, w);
+    const t = S.team, c = t === null ? null : closet(t);
+    if (!c || !c.own.includes("gear.number")) return;
+    const cur = +(c.num === null ? baseLook(t, 0)[4] : c.num) || 0;
+    setOutfit(t, Object.assign({}, c.on, { number: "gear.number" }), String((((cur + d) % 100) + 100) % 100));
     sfx("tick", { up: d > 0 });
     renderShop();
   }
 
   function buy(btn) {
-    const t = S.team, it = item(S.tryOn);
-    if (t === null || !it) return;
-    const w = wardrobe(t), before = coinsLeft(t);
-    if (w.own.includes(it.id) || before < it.price) return;
+    const t = S.team, it = item(S.tryOn), c = t === null ? null : closet(t);
+    if (!c || !it || c.own.includes(it.id) || lockOf(it, c) || c.left < it.price) return;
     if (S.confirm !== it.id) {                   // two taps, so nothing is bought by accident
       S.confirm = it.id;
       clearTimeout(S.confirmTimer);
@@ -699,16 +767,26 @@
       sfx("confirm");
       return;
     }
-    const target = btn.getBoundingClientRect();
+    const target = btn.getBoundingClientRect(), before = c.left;
+    const done = () => {
+      renderShop();
+      spendCoins(target, before, coinsLeft(t));
+      sfx("buy");
+      toast("Bought " + it.name + ". You're wearing it.");
+    };
     S.confirm = null;
     S.tryOn = null;
-    w.own.push(it.id);
-    w.on[it.slot] = it.id;
-    saveWardrobe(t, w);
-    renderShop();
-    spendCoins(target, before, coinsLeft(t));
-    sfx("buy");
-    toast("Bought " + it.name + ". You're wearing it.");
+    if (!API) {
+      const w = wardrobe(t);
+      w.own.push(it.id);
+      w.on[it.slot] = it.id;
+      saveWardrobe(t, w);
+      done();
+      return;
+    }
+    btn.disabled = true;
+    api("/api/buy", { item: it.id }).then((me) => { S.acct = me; looksFromMe(); dirtyOthers(); done(); gotMe(me); })   // the purchase first, then what it earned
+      .catch((e) => { toast("That didn't go through: " + e.message); renderShop(); });
   }
 
   function spendCoins(rect, before, after) {     // coins fly from the wallet to what you bought, and the count runs down
@@ -997,6 +1075,245 @@
     S.skipping = false;
   }
 
+  // ------------------------------------------------------------------------------------------ accounts
+  // Your account is your ESPN account's (discord-bot/src/accounts.js): to sign in you set your team's ESPN abbreviation
+  // to a code for a minute. It keeps your level, coins and closet from season to season; everyone sees your outfit.
+  async function api(path, body) {
+    const headers = {}, tok = store.get("session", null);
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (tok) headers.Authorization = "Bearer " + tok;
+    let r;
+    try {
+      r = await fetch(API + path, { method: body === undefined ? "GET" : "POST", headers, cache: "no-store",
+                                    body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (e) { throw new Error("the account server didn't answer (no connection?)"); }
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401 && tok) signedOut();
+    if (!r.ok) throw Object.assign(new Error(data.error || "the account server answered " + r.status), { status: r.status, data });
+    return data;
+  }
+
+  function signedOut() {                         // the server refused the session (or you signed out)
+    store.set("session", null);
+    S.acct = null;
+    paintAcct();
+    if (S.tab === "shop") renderShop(); else S.dirty.shop = true;
+  }
+
+  function looksFromMe() {                       // your outfit, as everyone's phones will show it
+    const a = S.acct;
+    if (!a || a.team === null) return;
+    S.looks = Object.assign({}, S.looks, { [a.team]: { on: a.on, num: a.num, tag: a.tag, lvl: a.level } });
+  }
+
+  function gotMe(me) {                           // a fresh account from the server
+    S.acct = me;
+    if (me.team !== null && me.team !== S.team) {
+      S.team = me.team;
+      S.watching = false;
+      store.set("team", me.team);
+      S.dirty.game = true;
+    }
+    looksFromMe();
+    paintAcct();
+    celebrate();
+    if (!$("#acct").hidden) renderAcct();
+  }
+
+  async function refreshAccount() {              // the outfits everyone wears, and your account if you're signed in
+    if (!API) return;
+    const L = api("/api/looks").then((r) => { S.looks = r.teams || {}; }).catch(() => {});
+    const me = store.get("session", null) ? api("/api/me").then(gotMe).catch(() => {}) : Promise.resolve();
+    await Promise.all([L, me]);
+    looksFromMe();
+    rerenderAll();
+  }
+
+  function paintAcct() {                         // the top bar's account button: your face and level, or "Sign in"
+    const b = $("#acct-btn");
+    if (!b) return;
+    b.hidden = !API;
+    if (!API) return;
+    const a = S.acct;
+    b.innerHTML = a && a.team !== null ? face(a.team) + '<span class="m-acct-lv">' + a.level + "</span>" : '<span class="m-acct-in">Sign in</span>';
+    b.setAttribute("aria-label", a ? "Your account: " + a.tag + ", level " + a.level : "Sign in");
+  }
+
+  function openAcct() {
+    const el = $("#acct");
+    if (!API) return;
+    if (el.hidden) sfx("open");
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    renderAcct();
+    $(".m-show-card", el).scrollTop = 0;
+    $(".m-show-card", el).focus();
+    if (S.acct) api("/api/me").then(gotMe).catch(() => {});
+  }
+
+  function closeAcct() {
+    const el = $("#acct");
+    if (el.hidden) return false;
+    clearTimeout(S.loginTimer);
+    el.hidden = true;
+    document.documentElement.classList.remove("m-lock");
+    sfx("close");
+    return true;
+  }
+
+  function renderAcct() {
+    $("#acct-title").textContent = S.acct ? "Your account" : "Sign in with ESPN";
+    $("#acct-body").innerHTML = '<div class="m-show-body">' + (S.acct ? profile() : signIn()) + "</div>";
+  }
+
+  // ---- signing in
+  function signIn() {
+    const L = S.login || { step: "team" };
+    if (L.step === "team") {
+      const teams = S.snap.teams.slice().sort((a, b) => a.name.localeCompare(b.name)).map((t) =>
+        '<button class="m-team" type="button" data-login="' + t.id + '">' + face(t.id) + "<span>" + esc(t.name) + "</span></button>").join("");
+      return "<p>Your account is your ESPN account's: your level, coins and outfit stay with you from season to season, and everyone sees what your player wears. " +
+        "No password: you'll prove the team is yours by showing ESPN a short code.</p>" +
+        (L.err ? '<p class="m-login-msg m-bad" role="alert">' + esc(L.err) + "</p>" : "") +
+        '<div class="m-h"><span>Which team is yours?</span></div><div class="m-teams">' + teams + "</div>";
+    }
+    const code = L.code || "";
+    return '<div class="m-h"><span>' + esc(L.name || "") + '</span><b>Code for 15 minutes</b></div>' +
+      '<div class="m-code" aria-label="' + esc("Your code: " + code.split("").join(" ")) + '">' + code.split("").map((c) => "<b>" + esc(c) + "</b>").join("") + "</div>" +
+      '<div class="m-row-btns m-code-btns"><button class="m-btn" type="button" data-act="login-copy">Copy code</button></div>' +
+      '<ol class="m-steps"><li>Open your team, <b>' + esc(L.name || "") + "</b>, in the ESPN Fantasy app or on espn.com.</li>" +
+      "<li>Go to its settings (<b>Edit team info</b>), set the <b>Abbreviation</b> to <b>" + esc(code) + "</b> and save.</li>" +
+      "<li>Come back here and tap <b>Check ESPN</b>.</li></ol>" +
+      '<p class="m-small">Its abbreviation now: <b>' + esc(L.was || "none") + "</b>. Change it back once you're in.</p>" +
+      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" data-act="login-check"' + (L.busy ? " disabled" : "") + ">" +
+      (L.busy ? "Checking ESPN…" : L.tries ? "Check again" : "Check ESPN") + '</button><button class="m-btn" type="button" data-act="login-restart">Start over</button></div>' +
+      (L.msg ? '<p class="m-login-msg' + (L.bad ? " m-bad" : "") + '" role="status">' + esc(L.msg) + "</p>" : "");
+  }
+
+  async function loginStart(team) {
+    S.login = { step: "code", team, busy: false, tries: 0, name: name(team) };
+    renderAcct();
+    try {
+      const r = await api("/api/login/start", { team });
+      Object.assign(S.login, { challenge: r.challenge, code: r.code, was: r.abbrev, name: r.name || name(team) });
+      sfx("confirm");
+    } catch (e) { S.login = { step: "team", err: "Couldn't start: " + e.message }; }
+    renderAcct();
+  }
+
+  async function loginCheck(auto) {
+    const L = S.login;
+    if (!L || !L.challenge || L.busy) return;
+    clearTimeout(S.loginTimer);
+    L.busy = true;
+    renderAcct();
+    try {
+      const r = await api("/api/login/check", { challenge: L.challenge });
+      store.set("session", r.token);
+      S.login = null;
+      S.welcome = true;
+      gotMe(r.me);
+      sfx("whistle");
+      rerenderAll();
+      renderAcct();
+      return;
+    } catch (e) {
+      L.busy = false;
+      L.tries++;
+      L.bad = e.status !== 409;
+      L.msg = e.status === 409 ? e.message + (L.tries < 10 ? " Checking again in a few seconds." : "") : e.message;
+      if (e.status === 410 || e.status === 400) { S.login = { step: "team", err: e.message }; renderAcct(); return; }
+      if (e.status === 409 && L.tries < 10 && !$("#acct").hidden) S.loginTimer = setTimeout(() => loginCheck(true), 12000);
+      if (!auto) sfx("nope");
+    }
+    renderAcct();
+  }
+
+  // ---- the profile
+  function xpBar(a) {
+    const k = Math.max(0, Math.min(1, (a.xp - a.xpFrom) / Math.max(1, a.xpTo - a.xpFrom))), segs = 20, on = Math.floor(k * segs);
+    return '<div class="m-xp" role="progressbar" aria-label="XP to the next level" aria-valuemin="' + a.xpFrom + '" aria-valuemax="' + a.xpTo +
+      '" aria-valuenow="' + a.xp + '">' + Array.from({ length: segs }, (_, i) => "<i" + (i < on ? ' class="m-on"' : "") + "></i>").join("") + "</div>";
+  }
+
+  function wearsIt(t, id, small) {               // your player with one item on (a reward, an achievement's prize)
+    const it = item(id), on = Object.assign({}, (S.acct || {}).on || {});
+    if (it) on[it.slot] = id;
+    return '<span class="m-mini' + (small ? " m-mini-s" : "") + '">' + player(t, "happy", { on, num: (S.acct || {}).num }) + "</span>";
+  }
+
+  function profile() {
+    const a = S.acct, t = a.team;
+    const welcome = S.welcome ? '<div class="m-banner m-welcome"><span>You\'re in! Level ' + a.level + " to start with" +
+      (Object.keys(a.ach).length ? " and " + Object.keys(a.ach).length + " achievements already" : "") + ".</span></div>" : "";
+    S.welcome = false;
+    const head = '<div class="m-prof">' + (t !== null ? '<div class="m-stage m-prof-stage"><div class="m-me">' + player(t, "happy") + "</div></div>" : "") +
+      '<div class="m-prof-id"><div class="m-badge" aria-label="Level ' + a.level + '"><small>LV</small>' + a.level + '</div><div class="m-prof-nm">' +
+      (S.editTag ? '<form class="m-tag-form" data-form="tag"><input id="tag-in" maxlength="20" value="' + esc(a.tag) + '" aria-label="Gamer tag" autocomplete="off">' +
+        '<button class="m-chip" type="submit">Save</button></form>' : '<b>' + esc(a.tag) + '</b><button class="m-chip m-tag-edit" type="button" data-act="tag-edit" aria-label="Change your gamer tag">Edit</button>') +
+      "<small>" + esc(a.title) + (t !== null ? " · " + esc(name(t)) : " · no team this season") + "</small></div></div>" +
+      xpBar(a) + '<div class="m-xp-n"><span>' + n0(a.xp) + " XP</span><span>" + n0(a.xpTo - a.xp) + " to level " + (a.level + 1) + "</span></div></div>";
+    const next = a.next && item(a.next[1]) ? '<div class="m-next">' + (t !== null ? wearsIt(t, a.next[1]) : "") + '<div><span class="m-lbl">Level ' + a.next[0] +
+      " reward</span><b>" + esc(item(a.next[1]).name) + "</b>" + rarity(item(a.next[1])) + "</div></div>" : "";
+    const track = '<div class="m-h"><span>Rewards on the way up</span><b>Free</b></div><ol class="m-track">' + (SHOP.rewards || []).map(([lvl, id]) => {
+      const it = item(id), got = a.level >= lvl;
+      return '<li class="' + (got ? "m-got" : "") + '">' + (t !== null ? wearsIt(t, id, true) : "") + "<b>Lv " + lvl + "</b><small>" + esc(it ? it.name : id) + "</small></li>";
+    }).join("") + "</ol>";
+    const achs = (SHOP.achievements || []).map(([id, nm, desc, xp]) => {
+      const when = a.ach[id], n = id === "champion" && a.titles > 1 ? " ×" + a.titles : "";
+      return '<li class="' + (when ? "m-got" : "") + '"><b>' + esc(nm + n) + "</b><small>" + esc(desc) + "</small><span>" + (when ? "✓ " : "") + "+" + n0(xp) + " XP</span></li>";
+    }).join("");
+    const done = Object.keys(a.ach).length;
+    const seasons = a.seasons.map((x) => "<li><span>" + esc(x.season) + "</span><span>" + esc(x.name || "") + "<small>" + esc([x.record, x.over && x.rank ? "finished #" + x.rank : "in progress"].filter(Boolean).join(" · ")) +
+      "</small></span><b>+" + n0(x.coins) + "</b></li>").join("");
+    return welcome + head + next + track +
+      '<div class="m-h"><span>Achievements</span><b>' + done + " of " + (SHOP.achievements || []).length + '</b></div><ul class="m-achs">' + achs + "</ul>" +
+      '<div class="m-h"><span>Seasons</span><b>Coins earned</b></div><ul class="m-seasons">' + seasons + "</ul>" +
+      '<p class="m-note">XP is every coin your team earns, plus achievements. Each level pays ' + SHOP.levels.coins + " coins × the level; better grades unlock in the Shop as you climb.</p>" +
+      '<div class="m-h"><span>Account</span></div><p class="m-small">Linked to your ESPN account' + (a.since ? " since " + esc(md(a.since)) + " " + esc(a.since.slice(0, 4)) : "") +
+      ". Wardrobe, coins and level are kept on the server.</p>" +
+      '<div class="m-row-btns"><button class="m-btn" type="button" data-act="to-shop2">Shop</button><button class="m-btn" type="button" data-act="signout">Sign out</button>' +
+      '<button class="m-btn" type="button" data-act="signout-all">Sign out everywhere</button></div>';
+  }
+
+  async function saveTag() {
+    const v = ($("#tag-in") || {}).value || "";
+    try { gotMe(await api("/api/tag", { tag: v })); S.editTag = false; sfx("confirm"); toast("Gamer tag saved"); }
+    catch (e) { toast(e.message); sfx("nope"); }
+    renderAcct();
+  }
+
+  // ---- what's new: a level-up screen, achievement toasts (once per phone)
+  function celebrate() {
+    const a = S.acct;
+    if (!a || !a.id) return;
+    const key = "seen.acct." + a.id, seen = store.get(key, null);
+    const ach = Object.keys(a.ach);
+    store.set(key, { level: a.level, ach });
+    if (!seen) return;                           // a first look (just signed in): the welcome says it all
+    const fresh = ach.filter((x) => !seen.ach.includes(x));
+    if (a.level > seen.level) setTimeout(() => levelUp(a, seen.level), 300);
+    else if (fresh.length) {
+      const one = (SHOP.achievements || []).find((x) => x[0] === fresh[0]);
+      if (one) setTimeout(() => {                // after whatever toast is up now (a purchase's)
+        sfx("unlock");
+        toast("Achievement: " + one[1] + " (+" + one[3] + " XP)" + (fresh.length > 1 ? " and " + (fresh.length - 1) + " more" : ""));
+      }, $("#toast").hidden ? 200 : 2600);
+    }
+  }
+
+  function levelUp(a, from) {                    // LEVEL UP: the new level, the coins, the rewards on the way
+    const got = (SHOP.rewards || []).filter(([lvl]) => lvl > from && lvl <= a.level);
+    const coins = Array.from({ length: a.level - from }, (_, i) => SHOP.levels.coins * (from + 1 + i)).reduce((x, y) => x + y, 0);
+    openShow("Level up!", '<div class="m-show-body m-lvlup"><div class="m-act" style="--d:0s"><div class="m-badge m-badge-big"><small>LV</small>' + a.level +
+      '</div><p class="m-lvl-t">' + esc(a.title) + "</p></div>" +
+      '<div class="m-act" style="--d:.5s"><p class="m-rc-plus">+' + n0(coins) + " coins</p></div>" +
+      got.map(([lvl, id], i) => '<div class="m-act m-lvl-r" style="--d:' + (0.9 + i * 0.4).toFixed(1) + 's">' + (a.team !== null ? wearsIt(a.team, id) : "") +
+        "<b>" + esc(item(id) ? item(id).name : id) + '</b><small>Level ' + lvl + " reward, in your closet</small></div>").join("") +
+      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" data-act="to-shop">Try it on</button></div></div>');
+    sfx("levelup", { group: "show" });
+  }
+
   // ------------------------------------------------------------------------------------------ the menu
   const standalone = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
   const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1047,13 +1364,19 @@
   function openMenu(mode) {
     const theme = store.get("theme", "auto"), body = $("#sheet-body");
     if ($("#sheet").hidden) sfx("open");
-    $("#sheet-title").textContent = mode === "pick" ? "Who are you?" : "Menu";
+    $("#sheet-title").textContent = mode === "pick" ? (API ? "Welcome" : "Who are you?") : "Menu";
     const teams = S.snap.teams.slice().sort((a, b) => a.name.localeCompare(b.name)).map((t) =>
       '<button class="m-team" type="button" data-team="' + t.id + '" aria-pressed="' + (t.id === S.team) + '">' + face(t.id) + "<span>" + esc(t.name) + "</span></button>").join("");
-    body.innerHTML =
-      (mode === "pick" ? "<p>Pick your team: the Game tab plays your matchup and your team is marked everywhere. You can change it here any time.</p>" : "") +
-      '<div class="m-h"><span>Your team</span></div><div class="m-teams">' + teams +
-      '<button class="m-team" type="button" data-team="none" aria-pressed="' + (S.team === null && S.watching) + '"><span>No team: just watching</span></button></div>' +
+    const a = S.acct;
+    const you = a ? '<div class="m-h"><span>You</span></div><button class="m-team m-you" type="button" data-act="account">' + (a.team !== null ? face(a.team) : "") +
+      "<span><b>" + esc(a.tag) + "</b><small>Level " + a.level + " · " + esc(a.title) + (a.team !== null ? " · " + esc(name(a.team)) : "") + "</small></span></button>" : "";
+    const join = API && !a ? '<div class="m-signin"><p>' + (mode === "pick" ? "Sign in with your ESPN team for your own account: a level, coins and an outfit everyone sees, kept from season to season."
+      : "Sign in with your ESPN team: your level, coins and outfit, kept from season to season.") +
+      '</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in with ESPN</button></div>' : "";
+    body.innerHTML = you + join +
+      (mode === "pick" ? "<p>" + (API ? "Or just follow a team (or none) to look around:" : "Pick your team: the Game tab plays your matchup and your team is marked everywhere. You can change it here any time.") + "</p>" : "") +
+      (a ? "" : '<div class="m-h"><span>' + (API ? "Follow a team" : "Your team") + '</span></div><div class="m-teams">' + teams +
+      '<button class="m-team" type="button" data-team="none" aria-pressed="' + (S.team === null && S.watching) + '"><span>No team: just watching</span></button></div>') +
       '<div class="m-h"><span>Theme</span></div><div class="m-seg" role="group" aria-label="Theme">' +
       [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([k, t]) => '<button type="button" data-theme="' + k + '" aria-pressed="' + (theme === k) + '">' + t + "</button>").join("") + "</div>" +
       soundMenu() +
@@ -1158,7 +1481,7 @@
     busy = true;
     try {
       if (Date.now() - S.snapAt > 30 * MIN) {
-        try { if (await loadSnap()) rerenderAll(); } catch (e) { /* keep today's */ }
+        try { if (await loadSnap()) { rerenderAll(); refreshAccount(); } } catch (e) { /* keep today's */ }
       }
       const E = espnInfo();
       if (!E) return;
@@ -1179,7 +1502,7 @@
     const b = $("#sync");
     b.classList.add("m-spin");
     try {
-      if (await loadSnap()) rerenderAll();
+      if (await loadSnap()) { rerenderAll(); refreshAccount(); }
       S.offline = false;
     } catch (e) { S.offline = true; toast("No connection: showing what's saved"); }
     await tick(true);
@@ -1194,6 +1517,8 @@
       if (t.classList.contains("m-tab")) { show(t.dataset.tab, true); return; }
       if (t.id === "menu-btn") { openMenu(); return; }
       if (t.id === "sync") { sfx("tap"); sync(); return; }
+      if (t.id === "acct-btn") { openAcct(); return; }
+      if (t.dataset.login) { loginStart(+t.dataset.login); return; }
       if (t.id === "snd" && SND) { SND.set("on", !SND.prefs().on); paintSound(); toast(SND.prefs().on ? "Sound on" : "Sound off"); return; }
       if (t.dataset.snd && SND) { SND.set("on", t.dataset.snd === "1"); paintSound(); return; }
       if (t.dataset.music && SND) {
@@ -1247,7 +1572,21 @@
       if (act === "buy") buy(t);
       else if (act === "skip-show") skipShow();
       else if (act === "close-show") closeShow();
-      else if (act === "to-shop") { closeShow(); show("shop", true); }
+      else if (act === "to-shop") { closeShow(); closeAcct(); show("shop", true); }
+      else if (act === "to-shop2") { closeAcct(); show("shop", true); }
+      else if (act === "signin" || act === "account") { if ($("#sheet").dataset.mode === "pick" || !$("#sheet").hidden) closeMenu(); openAcct(); }
+      else if (act === "acct-close") closeAcct();
+      else if (act === "login-check") loginCheck(false);
+      else if (act === "login-restart") { clearTimeout(S.loginTimer); S.login = null; renderAcct(); sfx("tap"); }
+      else if (act === "login-copy" && S.login && S.login.code) {
+        const c = S.login.code;
+        (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast("Copied " + c), () => toast("Your code is " + c));
+      }
+      else if (act === "tag-edit") { S.editTag = true; renderAcct(); const i = $("#tag-in"); if (i) { i.focus(); i.select(); } }
+      else if (act === "signout") { signedOut(); S.login = null; renderAcct(); toast("Signed out on this phone"); }
+      else if (act === "signout-all") {
+        api("/api/signout-all", {}).then(() => { signedOut(); renderAcct(); toast("Signed out everywhere"); }).catch((e) => toast(e.message));
+      }
       else if (act === "mine") { sfx("tap"); S.watch = null; renderGame(); }
       else if (act === "stest" && SND) {
         if (!SND.prefs().on) { toast("The sound is off: switch it on above"); return; }
@@ -1256,7 +1595,10 @@
       else if (act === "no-tip") { store.set("noInstallTip", true); const b = t.closest(".m-banner"); if (b) b.remove(); }
       else if (act === "install" && S.install) { S.install.prompt(); S.install = null; }
     });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow()) closeMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow() && !closeAcct()) closeMenu(); });
+    document.addEventListener("submit", (e) => {
+      if (e.target.dataset.form === "tag") { e.preventDefault(); saveTag(); }
+    });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     window.addEventListener("online", () => { S.offline = false; tick(true); });
     window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.install = e; });
@@ -1287,11 +1629,13 @@
     }
     $("#boot").remove();
     paintSound();
+    paintAcct();
     pruneDays(curWeek().number);
     paintSub();
     show("game");
     paintBadge();
-    if (S.team === null && !S.watching) openMenu("pick");
+    if (S.team === null && !S.watching && !store.get("session", null)) openMenu("pick");
+    refreshAccount();
     tick(true);
     setInterval(tick, P.POLL_S * 1000);
   }
