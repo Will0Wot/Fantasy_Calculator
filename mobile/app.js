@@ -1,8 +1,9 @@
 /* The phone app (tradecalc/mobile.py builds it; see docs/design.md, "The phone app").
 
-   Six tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
+   Seven tabs over one day's snapshot (snapshot.json: the Discord bot's numbers, rebuilt every morning) and
    ESPN's live scores, read straight from the phone:
      Game    your matchup as the live court (court.js, the website's court) and its projected final
+     Team    rosters, lineups, every player, pickups, waivers and trades (team.js, a file of its own)
      Scores  every matchup of a week: live, final or ahead, and the week's trades
      Table   standings with expected records, and the season forecast
      Heat    every team as its pixel player, on fire or under a cloud
@@ -23,9 +24,10 @@
   const SHOP = __SHOP__;
   const SITE = __SITE__;
   const API = __API__;                           // the accounts server ("" until it's online: the app then works without accounts)
+  const ESPN = __ESPN__;                         // where ESPN's public league data is read from
   const VERSION = document.documentElement.getAttribute("data-v") || "dev";
   const MIN = 60e3;
-  const ESPN_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/";
+  const ESPN_URL = ESPN + "/apis/v3/games/fba/seasons/";
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const TONE = { fire: "tc-hot-t", hot: "tc-hot-t", rain: "tc-cold-t", storm: "tc-cold-t" };
   const MY_TZ = (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "America/New_York";
@@ -42,7 +44,7 @@
   const S = {
     snap: null, snapAt: 0, team: store.get("team", null) === "none" ? null : store.get("team", null), watching: store.get("team", null) === "none",
     tab: "game", watch: null, week: null,
-    table: "standings", scores: {}, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
+    table: "standings", scores: {}, lineups: {}, match: null, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
     cat: "kit", tryOn: null, confirm: null, confirmTimer: 0, ward: null, jobs: [], showGen: 0, skipping: false, fresh: null,
     stest: 0, acct: null, looks: null, login: null, wearTimer: 0, loginTimer: 0,
   };
@@ -267,9 +269,10 @@
     const watch = g.mine ? "" : '<div class="m-watch"><span>' + (g.featured ? "Game of the week: <b>" : "Watching <b>") + esc(name(g.a)) +
       "</b> vs <b>" + esc(name(g.b)) + "</b></span>" + (S.team === null ? '<button class="m-chip" type="button" data-menu="pick">Pick a team</button>' :
       '<button class="m-chip" type="button" data-act="mine">My game</button>') + "</div>";
-    el.innerHTML = installBanner() + watch + (g.mine ? tradeAlert() + recapBanner() : "") +
+    el.innerHTML = installBanner() + watch + '<div id="tm-alert"></div>' + (g.mine ? tradeAlert() + recapBanner() : "") +
       '<div id="court-slot"><div class="tc-card m-empty">Warming up the court…</div></div>' +
-      projectionCard(g) + (g.mine ? seasonCard(g) : "");
+      shareRow("score", g.mine ? "Share your score" : "Share this game") + projectionCard(g) + (g.mine ? seasonCard(g) : "");
+    TEAM.alert();
     loadCourt(g);
   }
 
@@ -345,6 +348,7 @@
   function drawCourt(g, key, feed, st) {
     const slot = $("#court-slot");
     if (!slot) return;
+    S.court = { n: g.w.number, a: g.a, b: g.b, score: feed.score.slice() };   // what Share the score says
     const data = courtData(g, key, feed, st);
     let card = slot.querySelector(".tc-lc");
     const court = card && card.__court;
@@ -388,6 +392,9 @@
     return p >= 0.55 ? ["Favored · " + pct(p) + " to win", "good"] : p <= 0.45 ? ["Underdog · " + pct(p) + " to win", "bad"] : ["Toss-up · " + pct(p) + " to win", "meh"];
   }
 
+  const meter = (p, what) => (p === null ? "" : '<div class="tc-meter-labels" aria-hidden="true"><span>' + pct(p) + "</span>" + (what ? "<span>" + what + "</span>" : "") +
+    "<span>" + pct(1 - p) + '</span></div><div class="tc-meter" style="--p:' + (p * 100).toFixed(1) + '" aria-hidden="true"><i class="tc-a"></i><i class="tc-b"></i></div>');
+
   function projectionCard(g) {                   // livecourt.projection: each side's projected final and the odds
     const n = g.w.number, a = projOf(n, g.a), b = projOf(n, g.b);
     if (!a || !b || weekState(g.w) === "final") return "";
@@ -397,12 +404,10 @@
     const tags = [[g.mine ? "You" : "", recOf(g.a)].filter(Boolean).join(" · "), recOf(g.b)];
     const side = (i, t) => '<div class="tc-pj-' + "ab"[i] + " tc-f" + (i + 1) + '"><div class="tc-pj-name">' + esc(name(t)) + '</div><div class="tc-sub">' + esc(tags[i]) + "</div></div>";
     const pts = (i, x) => '<div class="tc-pj-' + "xy"[i] + ' tc-pj-pts">' + n0(x.mean) + '<span class="tc-unit">± ' + n0(x.sd) + "</span></div>";
-    const meter = p === null ? "" : '<div class="tc-meter-labels" aria-hidden="true"><span>' + pct(p) + "</span><span>" + pct(1 - p) + "</span></div>" +
-      '<div class="tc-meter" style="--p:' + (p * 100).toFixed(1) + '" aria-hidden="true"><i class="tc-a"></i><i class="tc-b"></i></div>';
     const label = "Projected final: " + name(g.a) + " " + n0(a.mean) + ", " + name(g.b) + " " + n0(b.mean) + (p === null ? "" : "; " + name(g.a) + " " + pct(p) + " to win");
     return '<div class="tc-card tc-pj" role="group" aria-label="' + esc(label) + '"><div class="tc-head"><span>Projected final</span><span>' +
       (left ? left + " day" + (left > 1 ? "s" : "") + " to play" : "") + '</span></div><div class="tc-pj-row">' + side(0, g.a) + pts(0, a) + pts(1, b) + side(1, g.b) +
-      "</div>" + meter + (flag ? '<div class="tc-banner tc-' + tone + '">' + esc(flag) + "</div>" : "") + "</div>" +
+      "</div>" + meter(p) + (flag ? '<div class="tc-banner tc-' + tone + '">' + esc(flag) + "</div>" : "") + "</div>" +
       '<p class="m-asof">Projection from ' + esc(S.snap.as_of_label) + ". The court above is live.</p>";
   }
 
@@ -432,14 +437,15 @@
     el.innerHTML = '<div class="m-week"><button class="m-chip" type="button" data-week="' + (n - 1) + '" aria-label="Previous week"' + (prev ? "" : " disabled") + ">◄</button>" +
       '<div class="m-week-name">Week ' + n + "<small>" + esc(span(w)) + "</small></div>" +
       '<button class="m-chip" type="button" data-week="' + (n + 1) + '" aria-label="Next week"' + (next ? "" : " disabled") + ">►</button></div>" +
-      '<div class="m-status">' + status + "</div>" + (rows ? '<ul class="m-list">' + rows + "</ul>" : '<p class="m-empty">No games this week.</p>') +
+      '<div class="m-status">' + status + "</div>" + (rows ? '<ul class="m-list">' + rows + "</ul>" + shareRow("week:" + n, "Share week " + n + "'s scores") :
+      '<p class="m-empty">No games this week.</p>') +
       (state === "live" ? '<p class="m-note">Scores are live from ESPN; win chances are from this morning\'s projection.</p>' : "") + tradesCard(n);
   }
 
   function matchupRow(n, w, state, a, b, i) {
     if (S.team !== null && b === S.team) [a, b] = [b, a];
     const me = a === S.team || b === S.team, r = state === "final" ? resultOf(n, a, b) : null;
-    let p = pWin(n, a, b), pts = [null, null], small = ["", ""], won = [false, false], foot = "";
+    let p = pWin(n, a, b), pts = [null, null], small = ["", ""], won = [false, false], foot = "", chip = "";
     if (r) {
       const flip = r.home !== a;
       pts = flip ? [r.away_total, r.home_total] : [r.home_total, r.away_total];
@@ -450,11 +456,12 @@
       const w0 = won[0] ? 0 : won[1] ? 1 : -1;
       if (w0 >= 0 && typeof pre[w0] === "number" && pre[w0] < 0.45) foot = '<span class="m-upset">Upset · ' + esc(name(w0 ? b : a)) + " had " + pct(pre[w0]) + "</span>";
       else if (w0 < 0) foot = "<span>Tie</span>";
-      if (recapOf(n, a)) foot = (foot || "<span></span>") + '<button class="m-chip m-rc-chip" type="button" data-recap="' + n + "," + a + '">Recap ►</button>';
+      if (recapOf(n, a)) chip = '<button class="m-chip m-rc-chip" type="button" data-recap="' + n + "," + a + '">Recap ►</button>';
     } else if (state === "live") {
       pts = [soFar(n, a), soFar(n, b)];
       small = [a, b].map((t) => { const x = projOf(n, t); return x ? "proj " + n0(x.mean) : ""; });
-      foot = (me && !S.watch ? '<span>Your game</span>' : "<span></span>") + '<span class="m-go">Watch ►</span>';
+      foot = me && !S.watch ? "<span>Your game</span>" : "";
+      chip = '<button class="m-chip m-rc-chip" type="button" data-watch="' + a + "," + b + '">Watch ►</button>';
     } else {
       pts = [a, b].map((t) => { const x = projOf(n, t); return x ? x.mean : null; });
       small = ["projected", "projected"];
@@ -462,13 +469,146 @@
     const side = (t, k) => '<div class="m-side tc-f' + (k + 1) + (r ? (won[k] ? " m-won" : won[1 - k] ? " m-lost" : "") : "") + '">' + face(t) +
       '<span class="m-nm">' + esc(name(t)) + (won[k] ? '<span class="m-win">W</span>' : "") + "<small>" + esc(recOf(t)) + "</small></span>" +
       '<span class="m-pt">' + (pts[k] === null ? "–" : state === "upcoming" ? "~" + n0(pts[k]) : n0(pts[k])) + (small[k] ? "<small>" + esc(small[k]) + "</small>" : "") + "</span></div>";
-    const meter = p === null ? "" : '<div class="tc-meter-labels" aria-hidden="true"><span>' + pct(p) + "</span><span>" + pct(1 - p) + "</span></div>" +
-      '<div class="tc-meter" style="--p:' + (p * 100).toFixed(1) + '" aria-hidden="true"><i class="tc-a"></i><i class="tc-b"></i></div>';
     const label = name(a) + " " + (pts[0] === null ? "" : n0(pts[0])) + ", " + name(b) + " " + (pts[1] === null ? "" : n0(pts[1])) +
       (p === null ? "" : "; " + name(a) + " " + pct(p) + (r ? " before the week" : " to win"));
-    const tag = state === "live" ? "button" : "div";
-    return "<li>" + "<" + tag + ' class="m-mu' + (me ? " tc-me" : "") + '" style="--i:' + i + '"' + (state === "live" ? ' type="button" data-watch="' + a + "," + b + '"' : "") +
-      ' aria-label="' + esc(label) + '">' + side(a, 0) + side(b, 1) + meter + (foot ? '<div class="m-mu-foot">' + foot + "</div>" : "") + "</" + tag + "></li>";
+    return '<li class="m-mu' + (me ? " tc-me" : "") + '" style="--i:' + i + '"><button class="m-mu-tap" type="button" data-match="' + [n, a, b] + '" aria-label="' + esc(label) +
+      '. See both teams\' players" aria-haspopup="dialog"></button>' + side(a, 0) + side(b, 1) + meter(p) +
+      '<div class="m-mu-foot">' + (foot || "<span></span>") + '<span class="m-go">Players ►</span>' + chip + "</div></li>";
+  }
+
+  // ---- a matchup, opened: both teams' players side by side, straight from ESPN. A week that's on has three views: everyone by
+  // points this week, today's lineups slot by slot, and season averages. A finished week has its points, one to come the averages.
+  const VIEWS = { live: [["week", "This week"], ["today", "Today"], ["season", "Season avg"]], final: [["week", "Points"]], upcoming: [["season", "Season avg"]] };
+  const GROUPS = { start: "Starting", bench: "Bench", ir: "Injured reserve" };
+
+  function openMatch(key) {                      // key: "week,team,team"
+    const [n, x, y] = key.split(",").map(Number), [a, b] = y === S.team ? [y, x] : [x, y];    // your team on the left, as in the list
+    const state = weekState(weekNo(n)), el = $("#match");
+    const view = state === "live" && !soFar(n, a) && !soFar(n, b) ? "season" : VIEWS[state][0][0];      // (no points yet: the averages say more)
+    S.match = { key, n, a, b, state, view, points: null, season: null, err: "", html: {} };
+    $("#match-title").textContent = "Week " + n + " · Head to head";
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    $("#match-body").innerHTML = '<div class="m-show-body m-mt"><div id="mt-head"></div><div id="mt-odds"></div><div id="mt-players"></div></div>';
+    paintMatch();
+    $(".m-show-card", el).scrollTop = 0;
+    $(".m-show-card", el).focus();
+    sfx("open");
+    loadMatch();
+  }
+
+  function closeMatch(quiet) {
+    const el = $("#match");
+    if (el.hidden) return false;
+    const from = $('[data-match="' + S.match.key + '"]');
+    el.hidden = true;
+    S.match = null;
+    $("#match-body").innerHTML = "";
+    unlock();
+    if (from) from.focus({ preventScroll: true });
+    if (!quiet) sfx("close");
+    return true;
+  }
+
+  async function matchData(M, season, force) {   // from ESPN, kept a while: switching views or opening it again is instant
+    const E = espnInfo(), key = [season ? "avg" : "pts", M.n, M.a, M.b].join(":"), hit = S.lineups[key];
+    const keep = season ? 10 * MIN : M.state === "final" ? Infinity : 30e3;
+    if (hit && !force && Date.now() - hit.at < keep) return hit.data;
+    const sp = Math.max(1, P.spOf(M.state === "final" ? weekNo(M.n).end : today(), E.first_day));
+    const data = season ? P.parseRosters(await espn("view=mRoster&rosterForTeamId=" + M.a + "&rosterForTeamId=" + M.b + "&scoringPeriodId=" + sp, {}), E.season) :
+      P.parseMatchup(await espn("view=mMatchupScore&view=mScoreboard&scoringPeriodId=" + sp,
+                                { schedule: { filterMatchupPeriodIds: { value: [M.n] }, filterTeamIds: { value: [M.a] } } }), sp);
+    if (!data[M.a] || !data[M.b]) throw new Error("ESPN didn't send both teams");
+    S.lineups[key] = { at: Date.now(), data };
+    return data;
+  }
+
+  async function loadMatch(force) {
+    const M = S.match, kind = M && M.view === "season" ? "season" : "points";
+    if (!M) return;
+    if (!espnInfo()) M.err = "The players arrive with the next morning update.";
+    else {
+      try { M[kind] = await matchData(M, kind === "season", force); M.err = ""; }
+      catch (e) { M.err = navigator.onLine ? "ESPN didn't answer. Try again in a moment." : "You're offline, and the players come straight from ESPN."; }
+    }
+    if (S.match === M) paintMatch();
+  }
+
+  function paintMatch() {                        // only the parts that changed are drawn again (so the odds bar fills up once)
+    const M = S.match;
+    if (!M) return;
+    const d = M.view === "season" ? M.season : M.points, m = scoreInfo(M.n, M.a, M.b), on = document.activeElement, held = on && on.dataset ? on.dataset.mview : "";
+    const put = (id, html) => { if (M.html[id] !== html) { M.html[id] = html; $(id).innerHTML = html; } };
+    const seg = VIEWS[M.state].length < 2 ? "" : '<div class="m-seg" role="group" aria-label="What to compare">' + VIEWS[M.state].map(([k, t]) =>
+      '<button type="button" data-mview="' + k + '" aria-pressed="' + (M.view === k) + '">' + t + "</button>").join("") + "</div>";
+    const left = M.state === "live" && M.points ? [M.a, M.b].map((t) => stillToPlay(M.points[t].players)) : [0, 0];
+    put("#mt-head", matchHead(M, m));
+    put("#mt-odds", meter(m.p, { final: "Before the week", live: "This morning's odds", upcoming: "Win chance" }[M.state]));
+    put("#mt-players", (left[0] || left[1] ? '<p class="m-mt-left"><b>' + left[0] + "</b><span>starters still to play today</span><b>" + left[1] + "</b></p>" : "") +
+      seg + (d ? matchPlayers(M, d) :
+      '<div class="m-empty"><p>' + (M.err ? esc(M.err) : "Reading both teams from ESPN…") + "</p>" + (M.err ? '<button class="m-btn" type="button" data-act="match-again">Try again</button>' : "") + "</div>") +
+      (M.state === "live" ? '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-watch="' + M.a + "," + M.b + '">Watch ' + (M.a === S.team ? "your" : "this") + " game ►</button></div>" :
+        M.state === "final" && recapOf(M.n, M.a) ? '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-recap="' + M.n + "," + M.a + '">Watch the recap ►</button></div>' : ""));
+    if (held) { const b = $('#match-body [data-mview="' + held + '"]'); if (b) b.focus({ preventScroll: true }); }
+  }
+
+  function matchHead(M, m) {                     // the two teams and the score
+    const d = M.points, final = M.state === "final";
+    if (d) m.pts = [d[M.a].total, d[M.b].total];  // ESPN's own count, as fresh as the players under it
+    const side = (t, k) => '<div class="m-mt-side tc-f' + (k + 1) + (final && m.won[1 - k] ? " m-lost" : "") + '"><span class="m-mt-me">' +
+      player(t, final ? (m.won[k] ? "grin" : m.won[1 - k] ? "sad" : "ready") : "ready") + "</span><b>" + esc(name(t)) + "</b><small>" + esc(recOf(t)) + "</small>" +
+      '<span class="m-mt-pts">' + (m.pts[k] === null ? "–" : (m.proj ? "~" : "") + n0(m.pts[k])) + (m.won[k] ? '<span class="m-win">W</span>' : "") + "</span></div>";
+    return '<p class="m-mt-when">' + (M.state === "live" && S.air ? '<span class="tc-live">● Live</span> · ' : "") + esc(m.when) + (m.proj ? " · projected" : "") + "</p>" +
+      '<div class="m-mt-head">' + side(M.a, 0) + '<span class="m-mt-vs" aria-hidden="true">VS</span>' + side(M.b, 1) + "</div>";
+  }
+
+  const stillToPlay = (ps) => ps.filter((p) => { // starters whose game tips off later today
+    const g = P.gameOf(gamesToday(), p.pro);
+    return p.slot !== null && p.slot < 12 && p.hurt !== "OUT" && g && g[0] > Date.now();
+  }).length;
+
+  function shortNames(ps) {                      // id -> "V. Wembanyama", kept on one line; two who'd read the same (Keyonte and Kyshawn George) in full
+    const n = {};
+    ps.forEach((p) => { const s = P.short(p.name); n[s] = (n[s] || 0) + 1; });
+    return new Map(ps.map((p) => [p.id, n[P.short(p.name)] > 1 ? p.name : P.short(p.name).replace(". ", ".\u00a0")]));
+  }
+
+  function matchPlayers(M, d) {
+    const A = d[M.a].players, B = d[M.b].players, names = [shortNames(A), shortNames(B)], tips = app().tips || {}, now = Date.now(), w = weekNo(M.n);
+    const live = M.state === "live", first = P.spOf(w.start, espnInfo().first_day);
+    const sps = Array.from({ length: P.daysBetween(w.start, w.end) + 1 }, (_, i) => first + i);
+    const games = P.gamesLeft(tips, sps, 1, 0) !== null;       // the tip-off times reach this week
+    const val = {                                // [what's shown, the number to compare, a line under it, its look]
+      week: (p) => [p.week === null ? "–" : fmt1(p.week), p.week],
+      today: (p) => {
+        const g = P.gameOf(gamesToday(), p.pro);
+        if (g && g[0] > now) return [new Date(g[0]).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), null, "", "m-mt-tip"];
+        return g || p.day !== null ? [fmt1(p.day || 0), p.day || 0] : games ? ["off", 0, "", "m-mt-tip"] : ["–", null];
+      },
+      season: (p) => {
+        const k = P.gamesLeft(tips, sps, p.pro, live ? now : 0);
+        return [p.avg === null ? "–" : p.avg.toFixed(1), p.avg, !games || (live && !k) ? "" : k + (live ? " left" : " gm")];
+      },
+    }[M.view];
+    const long = (s) => { const k = Math.max(...s.split(/[ -]/).map((x) => x.length)); return k > 14 ? " m-mt-xlong" : k > 12 ? " m-mt-long" : ""; };
+    const who = (p, k) => p ? '<span class="m-nm' + long(names[k].get(p.id)) + '">' + esc(names[k].get(p.id)) + "<small>" + esc([p.nba, p.pos].filter(Boolean).join(" · ")) +
+      (p.slot === null ? ' <i class="m-mt-tag">Gone</i>' : p.hurt && M.state !== "final" ? ' <i class="m-mt-tag m-mt-hurt">' + esc(p.hurt) + "</i>" : "") + "</small></span>" :
+      '<span class="m-nm m-mt-none">' + (M.view === "today" ? "Empty" : "") + "</span>";
+    const pts = (v, lead) => '<span class="m-mt-pt' + (lead ? " m-mt-lead" : "") + (v[3] ? " " + v[3] : "") + '">' + esc(v[0]) + (v[2] ? "<small>" + esc(v[2]) + "</small>" : "") + "</span>";
+    const row = ([label, a, b]) => {
+      const none = ["", M.view === "today" ? 0 : null], x = a ? val(a) : none, y = b ? val(b) : none;      // (an empty spot scores nothing today)
+      const gap = x[1] === null || y[1] === null ? 0 : x[1] - y[1];
+      return '<li class="m-mt-row"><span class="tc-f1">' + who(a, 0) + pts(x, gap > 0) + '</span><span class="m-mt-k">' + esc(label) + '</span><span class="tc-f2">' + pts(y, gap < 0) + who(b, 1) + "</span></li>";
+    };
+    const total = (rows, i) => fmt1(rows.reduce((s, r) => s + (r[i] && r[i].day ? r[i].day : 0), 0));
+    const heading = (g) => GROUPS[g.key] || { final: "Points that week", upcoming: "Season average" }[M.state] || "";
+    const body = P.faceoff(M.view, A, B).map((g) => (heading(g) ? '<div class="m-mt-group"><b>' + (g.key === "start" ? total(g.rows, 1) : "") + "</b><span>" + heading(g) +
+      "</span><b>" + (g.key === "start" ? total(g.rows, 2) : "") + "</b></div>" : "") + '<ul class="m-mt-list">' + g.rows.map(row).join("") + "</ul>").join("");
+    const gone = M.view === "week" && A.concat(B).some((p) => p.slot === null);
+    const note = { week: "Points that counted for each team, best against best." + (gone ? " Gone: scored that week, then dropped or traded." : ""),
+      today: "Today's lineups on ESPN. Points from the bench and injured reserve don't count.",
+      season: "Fantasy points a game this season, best against best" + (games ? ", with the games each player's NBA team has " + (live ? "left this week." : "that week.") : ".") }[M.view];
+    return body + '<p class="m-small m-mt-note">' + note + "</p>";
   }
 
   // ------------------------------------------------------------------------------------------ Table
@@ -496,7 +636,7 @@
         '<p class="m-legend"><b>Wins</b>: the final win total the season simulations average (most land in the small range). <b>1st</b> and <b>Last</b>: how often a team finished there.</p>' +
         (S.snap.last_place ? '<div class="m-poop">' + esc(S.snap.last_place) + "</div>" : "");
     }
-    el.innerHTML = seg + body;
+    el.innerHTML = seg + body + shareRow("table:" + v, v === "forecast" ? "Share the forecast" : "Share the standings");
   }
 
   // ------------------------------------------------------------------------------------------ Heat check
@@ -920,13 +1060,14 @@
   function tradesCard(n) {                       // the Scores tab: the week's trades
     const list = (app().trades || []).filter((x) => x.week === n);
     if (!list.length) return "";
-    return '<div class="m-h"><span>Trades this week</span><b>' + list.length + '</b></div><ul class="m-trades">' + list.map((tr) => {
-      let [a, b] = tr.teams;
-      if (b === S.team) [a, b] = [b, a];
-      return '<li><button class="m-trade-row' + (tr.teams.includes(S.team) ? " tc-me" : "") + '" type="button" data-trade="' + esc(tr.id) + '">' +
-        '<span class="m-tr-faces">' + face(a) + face(b) + '</span><span class="m-nm">' + esc(name(a)) + " ⇄ " + esc(name(b)) +
-        "<small>" + esc(md(tr.date) + " · " + gets(tr, a) + "; " + gets(tr, b)) + '</small></span><span class="m-go">Watch ►</span></button></li>';
-    }).join("") + "</ul>";
+    return '<div class="m-h"><span>Trades this week</span><b>' + list.length + '</b></div><ul class="m-trades">' + list.map(tradeRow).join("") + "</ul>";
+  }
+  function tradeRow(tr) {                        // a finished trade in a list: tap to watch it
+    let [a, b] = tr.teams;
+    if (b === S.team) [a, b] = [b, a];
+    return '<li><button class="m-trade-row' + (tr.teams.includes(S.team) ? " tc-me" : "") + '" type="button" data-trade="' + esc(tr.id) + '">' +
+      '<span class="m-tr-faces">' + face(a) + face(b) + '</span><span class="m-nm">' + esc(name(a)) + " ⇄ " + esc(name(b)) +
+      "<small>" + esc(md(tr.date) + " · " + gets(tr, a) + "; " + gets(tr, b)) + '</small></span><span class="m-go">Watch ►</span></button></li>';
   }
 
   function tradeBlock(tr, t0) {                  // the trade at center court: both sides throw their cards across
@@ -947,7 +1088,8 @@
       card(a, b, "m-tr-ca tc-f1") + card(b, a, "m-tr-cb tc-f2") +
       '<div class="m-tr-spark" aria-hidden="true"><i></i><i></i></div></div>' +
       '<ul class="m-tr-sum"><li class="tc-f1">' + esc(gets(tr, a)) + '</li><li class="tc-f2">' + esc(gets(tr, b)) + "</li></ul>" +
-      '<div class="m-tr-foot"><span>' + esc(title(P.dayLabel(tr.date))) + '</span><button class="m-chip" type="button" data-replay="' + esc(tr.id) + '">Replay</button></div></div>';
+      '<div class="m-tr-foot"><span>' + esc(title(P.dayLabel(tr.date))) + '</span>' + shareBtn("trade:" + tr.id, "Share", true) +
+      '<button class="m-chip" type="button" data-replay="' + esc(tr.id) + '">Replay</button></div></div>';
   }
 
   function cheer(scene) {                        // the throw is caught: both players grin
@@ -1036,7 +1178,8 @@
     const prev = recapOf(wk - 1, t) ? wk - 1 : null, next = recapOf(wk + 1, t) ? wk + 1 : null;
     h += '<div class="m-rc-nav">' + (prev ? '<button class="m-chip" type="button" data-recap="' + prev + "," + t + '">◄ Wk ' + prev + "</button>" : "<span></span>") +
       '<button class="m-chip" type="button" data-recap="' + wk + "," + R.opp + '">Their recap</button>' +
-      (next ? '<button class="m-chip" type="button" data-recap="' + next + "," + t + '">Wk ' + next + " ►</button>" : "<span></span>") + "</div>";
+      (next ? '<button class="m-chip" type="button" data-recap="' + next + "," + t + '">Wk ' + next + " ►</button>" : "<span></span>") + "</div>" +
+      shareRow("recap:" + wk + ":" + t, "Share this recap");
     openShow("Week " + wk + " recap", '<div class="m-show-body">' + h + "</div>");
     if (calm()) sfx({ W: "win", L: "loss" }[R.result] || "tie", { group: "show" });       // no motion: just the result
     else cues.forEach(([s, n, o]) => sfx(n, Object.assign({ at: s, group: "show" }, o)));
@@ -1045,6 +1188,16 @@
       later(d + 0.15, () => countUp(el, 0, +el.dataset.to, plus ? 700 : 1100, plus ? (v) => "+" + n0(v) : fmt1));
     });
     if (tradeAt !== null) later(tradeAt + 2.05, () => cheer($("#show-body .m-trade")));
+  }
+
+  // Whatever covers the page (a show, a sheet) stops it scrolling underneath, until the last of them closes
+  const COVERS = ["#show", "#acct", "#friend", "#match", "#play", "#share", "#dress", "#sheet"];
+  const unlock = () => { if (COVERS.every((x) => $(x).hidden)) document.documentElement.classList.remove("m-lock"); };
+  function welcome() {                           // a newcomer's welcome, after what they came to see
+    if (!S.afterShow) return;
+    const next = S.afterShow;
+    S.afterShow = null;
+    setTimeout(next, 250);
   }
 
   // ------------------------------------------------------------------------------------------ the show (recaps, trades)
@@ -1073,8 +1226,9 @@
     sfx("close");
     el.hidden = true;
     $("#show-body").innerHTML = "";
-    document.documentElement.classList.remove("m-lock");
+    unlock();
     refreshBanners();
+    welcome();
     return true;
   }
 
@@ -1128,6 +1282,10 @@
     store.set("session", null);
     S.acct = null;
     S.codes = null;
+    S.friends = null;
+    closeFriend();
+    paintFriendDot();
+    TEAM.who();
     closeDress();
     paintAcct();
     if (S.tab === "shop") renderShop(); else S.dirty.shop = true;
@@ -1140,6 +1298,7 @@
   }
 
   function gotMe(me) {                           // a fresh account from the server
+    if (S.acct) for (const k of ["friendsIn", "offers"]) if (me[k] === undefined) me[k] = S.acct[k];   // (only /api/me counts friend requests and trade offers)
     S.acct = me;
     if (me.team !== null && me.team !== S.team) {
       S.team = me.team;
@@ -1149,6 +1308,8 @@
     }
     looksFromMe();
     paintAcct();
+    paintFriendDot();
+    TEAM.who();
     celebrate();
     if (me.commissioner && !S.codes) loadCodes();   // the commissioner's list of teams and their codes
     repaintAcct();
@@ -1161,7 +1322,7 @@
   }
 
   function goAccount() {                         // the account button: the Locker once you're in, else signing in
-    if (API && S.acct && S.acct.linked) { if (!$("#sheet").hidden) closeMenu(); show("locker", true); return; }
+    if (connectedAcct()) { if (!$("#sheet").hidden) closeMenu(); show("locker", true); return; }
     openAcct();
   }
 
@@ -1181,8 +1342,9 @@
     if (!API) return;
     const a = S.acct;
     b.innerHTML = a && a.team !== null ? face(a.team) + '<span class="m-acct-lv">' + a.level + "</span>" :
+      a && a.ext ? friendFace(myCard()) + '<span class="m-acct-lv">' + a.level + "</span>" :
       '<span class="m-acct-in">' + (a ? "Connect" : "Sign in") + "</span>";
-    b.setAttribute("aria-label", a ? (a.linked ? "Your Locker: " : "Your account: ") + a.tag + ", level " + a.level : "Sign in");
+    b.setAttribute("aria-label", a ? (a.linked || a.ext ? "Your Locker: " : "Your account: ") + a.tag + ", level " + a.level : "Sign in");
   }
 
   function openAcct() {
@@ -1204,14 +1366,14 @@
     S.codeShown = null;                          // a new code is shown once
     S.codeSure = null;
     el.hidden = true;
-    document.documentElement.classList.remove("m-lock");
+    unlock();
     sfx("close");
     return true;
   }
 
   function renderAcct() {                        // signed out: sign in; signed in: connect the ESPN team (then it's the Locker)
     const a = S.acct;
-    if (a && a.linked) {
+    if (a && (a.linked || a.ext)) {
       if (!$("#acct").hidden) { closeAcct(); show("locker", true); }
       return;
     }
@@ -1322,8 +1484,10 @@
       return "<p>Hi <b>" + esc(a.user) + "</b>! Connect your account to your ESPN team: your level, coins and outfit come from it, from season to season.</p>" +
         (L.err ? '<p class="m-login-msg m-bad" role="alert">' + esc(L.err) + "</p>" : "") +
         '<div class="m-h"><span>Which team is yours?</span></div><div class="m-teams">' + teams + "</div>" +
-        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-act="signout">Sign out</button></div>';
+        '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-act="login-other">My team is in another ESPN league</button>' +
+        '<button class="m-chip" type="button" data-act="signout">Sign out</button></div>';
     }
+    if (L.step === "other") return otherLeagueStep(L);
     if (L.step === "code") {
       return '<div class="m-h"><span>' + esc(L.name || "") + '</span><b>Team code</b></div>' +
         "<p>Enter the code the commissioner sent you for this team: three words, like <b>rocket-maple-tiger</b>.</p>" +
@@ -1357,6 +1521,7 @@
     rerenderAll();
     renderAcct();
     if (!me.body && me.team !== null) { store.set("made." + me.id, true); setTimeout(() => openDress("create"), 600); }
+    loadFriends(true);
   }
 
   async function linkWithCode() {
@@ -1369,14 +1534,15 @@
     catch (e) { L.busy = false; L.msg = e.message; sfx("nope"); renderAcct(); const i = $("#code-in"); if (i) i.focus(); }
   }
 
-  async function linkStart(team) {               // no code: prove it on ESPN instead
-    S.login = { step: "espn", team, busy: false, tries: 0, name: name(team) };
+  async function linkStart(team, league) {       // no code: prove it on ESPN instead (league: another league's ID)
+    const was = S.login, nm = league ? ((((was || {}).teams || []).find((t) => t.id === team) || {}).name || "Your team") : name(team);
+    S.login = { step: "espn", team, league: league || null, busy: false, tries: 0, name: nm };
     renderAcct();
     try {
-      const r = await api("/api/link/start", { team });
-      Object.assign(S.login, { challenge: r.challenge, code: r.code, was: r.abbrev, name: r.name || name(team) });
+      const r = await api("/api/link/start", league ? { team, league } : { team });
+      Object.assign(S.login, { challenge: r.challenge, code: r.code, was: r.abbrev, name: r.name || nm });
       sfx("confirm");
-    } catch (e) { S.login = { step: "team", err: "Couldn't start: " + e.message }; }
+    } catch (e) { S.login = league ? Object.assign(was || { step: "other" }, { msg: "Couldn't start: " + e.message, busy: false }) : { step: "team", err: "Couldn't start: " + e.message }; }
     renderAcct();
   }
 
@@ -1488,8 +1654,9 @@
       '<div class="m-act" style="--d:.5s"><p class="m-rc-plus">+' + n0(coins) + " coins</p></div>" +
       got.map(([lvl, id], i) => '<div class="m-act m-lvl-r" style="--d:' + (0.9 + i * 0.4).toFixed(1) + 's">' + (a.team !== null ? wearsIt(a.team, id) : "") +
         "<b>" + esc(item(id) ? item(id).name : id) + '</b><small>Level ' + lvl + " reward, in your closet</small></div>").join("") +
-      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" ' + (got.length && item(got[0][1]) ? 'data-act="to-dress" data-cat="' +
-        esc(item(got[0][1]).cat) + '"' : 'data-act="to-shop"') + ">" + (got.length ? "Try it on" : "To the Shop") + "</button></div></div>");
+      '<div class="m-row-btns"><button class="m-btn m-btn-hi" type="button" ' + (got.length && item(got[0][1]) ? 'data-act="to-dress" data-part="' +
+        esc(item(got[0][1]).cat) + '"' : 'data-act="to-shop"') + ">" + (got.length ? "Try it on" : "To the Shop") + "</button>" +
+      (a.team !== null ? shareBtn("level", "Share") : "") + "</div></div>");
     sfx("levelup", { group: "show" });
   }
 
@@ -1544,6 +1711,7 @@
   function renderLocker() {
     const el = $("#panel-locker"), t = S.team, a = API ? S.acct : null;
     if (API && !a) { el.innerHTML = lockerShut("Sign in to make your player your own: skin tone, hair, beard and number, then dress it in what your team earns. The whole league sees it.", "signin", "Sign in"); return; }
+    if (API && a.ext && !a.linked) { el.innerHTML = outsiderLocker(a); loadFriends(); return; }
     if (API && !a.linked) { el.innerHTML = lockerShut("Connect your account to your ESPN team, then make its player your own.", "account", "Connect your team"); return; }
     const c = t === null ? null : closet(t);
     if (!c) { el.innerHTML = lockerShut("The Locker is for teams: pick yours and make its player your own.", null, "Pick your team"); return; }
@@ -1554,9 +1722,12 @@
       '<button class="m-btn m-btn-hi" type="button" data-act="create">Create</button></div>';
     el.innerHTML = welcome + make + lockerScene(t, c, a) + (a ? idCard(t, a) : "") +
       '<div class="m-row-btns m-lr-btns"><button class="m-btn m-btn-hi" type="button" data-act="dress">' + glyph("hair", 2) + "Dress up</button>" +
-      '<button class="m-btn" type="button" data-act="to-shop2">' + "Shop</button></div>" + fitsView(t, c) + (a ? lockerProfile(t, a) :
+      '<button class="m-btn" type="button" data-act="to-shop2">' + "Shop</button>" +
+      '<button class="m-btn m-share-btn m-share-ico" type="button" data-share="player" aria-label="Share your player">' + glyph("share", 2) + "</button></div>" +
+      (a ? '<div id="lk-friends">' + friendsSection() + "</div>" : "") + fitsView(t, c) + (a ? lockerProfile(t, a) :
       '<p class="m-note">Your player and outfits are saved on this phone.</p>');
     stillHopping();
+    if (a) loadFriends();
   }
 
   function lockerShut(msg, act, label) {         // the locker room with the lights off: what to do first
@@ -1679,7 +1850,7 @@
     clearTimeout(S.dxTimer);
     el.hidden = true;
     S.dx = null;
-    document.documentElement.classList.remove("m-lock");
+    unlock();
     if (S.tab === "locker") renderLocker(); else S.dirty.locker = true;
     if (S.tab === "shop") renderShop();
     if (ready) { sfx("jingle"); toast("Your player is ready. The whole league sees it."); setTimeout(hop, 150); }
@@ -1911,6 +2082,880 @@
     paintDress();
   }
 
+  // ------------------------------------------------------------------------------------------ friends
+  // Friends are accounts that agreed to see each other's teams, here or in any other public ESPN basketball league (an
+  // account that doesn't play here connects its team from its own league). The Locker lists them with how their week
+  // is going; a friend's page has their player, level, team, record, this week's matchup and roster, read from ESPN by
+  // the accounts server. Each account has a friend code (8 letters), sent as a link (#friend-CODE) or typed in; adding
+  // one sends a request, and the other side accepts.
+  const fmtCode = (c) => (c ? c.slice(0, 4) + "-" + c.slice(4) : "");
+  const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  const KITS = [["#c8102e", "#8a0b20", "#f4efe1"], ["#1d428a", "#122b5c", "#ffc72c"], ["#006bb6", "#00477a", "#f58426"], ["#007a33", "#00521f", "#f4efe1"],
+                ["#5a2d81", "#3b1d56", "#d9d9d9"], ["#ce1141", "#8c0b2c", "#111111"], ["#0e2240", "#081426", "#fec524"], ["#f9a01b", "#b87410", "#002d62"]];
+  const SEED_HAIR = ["crop", "hitop", "afro", "band", "buzz", "curls", "mohawk", "cornrows", "locs", "bun"];
+
+  function seedLook(seed) {                      // a player for a team from another league: picked from its id, the same every time
+    let h = 2166136261;
+    for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const k = KITS[(h >>> 4) % KITS.length];
+    return [[SEED_HAIR[h % SEED_HAIR.length], (h >>> 8) % 10, (h >>> 12) % 6, 0, String((h >>> 16) % 100)], [k[0], k[1], k[2], "#f4efe1", k[1]]];
+  }
+  function friendDressed(f, mood) {              // [look, kit, gear] for a friend: their own player here, a seeded one from elsewhere
+    const tm = f && f.team;
+    if (tm && tm.home && S.snap.teams.some((x) => x.id === tm.id)) return dressed(tm.id, f.look || { on: {}, body: null });
+    const [look, kit] = seedLook(tm ? tm.league + ":" + tm.id : (f && f.id) || "?");
+    return [look, kit, {}];
+  }
+  const friendPlayer = (f, mood) => { const [look, kit, gear] = friendDressed(f); return baller(look, mood || "happy", kit, gear); };
+  const friendFace = (f) => { const [look, kit, gear] = friendDressed(f); return headOf(look, kit, gear, "happy"); };
+  const friendWhere = (f) => (f.team ? f.team.name + " · " + f.team.lname : "No team connected yet");
+  const friendById = (id) => (S.friends ? [...S.friends.friends, ...S.friends.inb, ...S.friends.out].find((x) => x.id === id) : null) ||
+    (S.acct && S.acct.id === id ? myCard() : null);
+  const connectedAcct = () => !!(API && S.acct && (S.acct.linked || S.acct.ext));
+
+  function myCard() {                            // your own account, as a friend sees it
+    const a = S.acct, x = a.ext;
+    const team = a.linked && a.team !== null ? { league: "", id: a.team, home: true, name: name(a.team), lname: S.snap.league || "" } :
+      x ? { league: x.league, id: x.team, home: false, name: x.name, lname: x.lname } : null;
+    return { id: a.id, tag: a.tag, level: a.level, title: a.title, team, look: { on: a.on || {}, body: a.body || null } };
+  }
+
+  function gameLine(g) {                         // how a week is going, in a few words: [text, good|bad|""]
+    if (!g) return ["", ""];
+    if (!g.opp) return ["Bye this week", ""];
+    const cats = !!g.cats, mine = cats ? g.cats[0] - g.cats[1] : g.pts - g.opp.pts;
+    const score = cats ? g.cats.join("-") : fmt1(g.pts) + "–" + fmt1(g.opp.pts);
+    const word = g.done ? { W: "Won", L: "Lost", T: "Tied" }[g.result] || "Final" : mine > 0 ? "Leading" : mine < 0 ? "Trailing" : "Tied";
+    return [word + " " + score + " vs " + g.opp.name, /Won|Leading/.test(word) ? "tc-good" : /Lost|Trailing/.test(word) ? "tc-bad" : ""];
+  }
+
+  function friendsSection() {                    // the Locker's: your friends and their weeks, requests, adding one, your code
+    if (!connectedAcct()) return "";
+    const F = S.friends;
+    const head = '<div class="m-h" id="locker-friends"><span>Friends</span><b>' + (F ? F.friends.length + (F.friends.length === 1 ? " friend" : " friends") : "") + "</b></div>";
+    if (!F) {
+      return head + '<p class="m-small">' + (S.friendsErr ? esc("Your friends didn't load: " + S.friendsErr) + ' <button class="m-chip" type="button" data-act="friends-load">Try again</button>'
+        : "Loading your friends…") + "</p>";
+    }
+    const row = (f, inner, btn) => (btn ? '<li><button class="m-fr" type="button" data-friend="' + esc(f.id) + '" aria-label="' + esc(f.tag + ": their team") + '">' :
+      '<li class="m-fr">') + '<span class="m-fr-face">' + friendFace(f) + "</span>" + inner + (btn ? '<span class="m-go" aria-hidden="true">►</span></button></li>' : "</li>");
+    const inb = F.inb.length ? '<div class="m-h m-h-sub"><span>Friend requests</span><b>' + F.inb.length + '</b></div><ul class="m-frs">' + F.inb.map((f) =>
+      row(f, '<span class="m-nm">' + esc(f.tag) + "<small>" + esc(friendWhere(f)) + "</small></span>" +
+        '<span class="m-fr-btns"><button class="m-chip m-chip-hi" type="button" data-fyes="' + esc(f.id) + '">Accept</button>' +
+        '<button class="m-chip" type="button" data-fno="' + esc(f.id) + '" aria-label="' + esc("Turn down " + f.tag) + '">No</button></span>')).join("") + "</ul>" : "";
+    const list = F.friends.length ? '<ul class="m-frs">' + F.friends.map((f) => {
+      const [line, tone] = gameLine(f.game), rec = f.rec ? f.rec + (f.rank ? " · " + ordinal(f.rank) + (f.size ? " of " + f.size : "") : "") : "";
+      return row(f, '<span class="m-nm">' + esc(f.tag) + ' <span class="m-fr-lv">LV ' + f.level + "</span><small>" + esc(friendWhere(f)) + "</small>" +
+        (line ? '<small class="m-fr-game ' + tone + '">' + esc(line) + "</small>" : rec ? "<small>" + esc(rec) + "</small>" : "") + "</span>", true);
+    }).join("") + "</ul>" : '<p class="m-small">No friends yet. Send a friend your code (they can play in any public ESPN league), or add theirs below.</p>';
+    const add = '<form class="m-fr-add" data-form="friend"><input id="fr-code" maxlength="12" placeholder="KXTR-BMPL" value="' + esc(fmtCode(S.addCode || "")) + '"' +
+      ' aria-label="A friend\'s code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="send">' +
+      '<button class="m-btn' + (S.addCode ? " m-btn-hi" : "") + '" type="submit"' + (S.friendBusy ? " disabled" : "") + ">" + (S.addCode ? "Send request" : "Add friend") + "</button></form>";
+    const out = F.out.length ? '<p class="m-small">Waiting for ' + F.out.map((f) => "<b>" + esc(f.tag) + "</b>").join(", ") + " to accept.</p>" : "";
+    return head + inb + list + add + out +
+      '<div class="m-fr-mine"><span>Your friend code</span><b class="m-led">' + esc(fmtCode(F.code)) + "</b>" + shareBtn("friend", "Send it", true) + "</div>";
+  }
+
+  async function loadFriends(force) {            // the list (with their weeks) from the accounts server, a minute at most old
+    if (!connectedAcct() || S.friendsBusy) return;
+    if (!force && S.friends && Date.now() - S.friendsAt < 60e3) return;
+    S.friendsBusy = true;
+    try { gotFriends(await api("/api/friends")); S.friendsErr = ""; }
+    catch (e) { S.friendsErr = e.message; paintFriends(); }
+    S.friendsBusy = false;
+  }
+  function gotFriends(F) {
+    S.friends = F;
+    S.friendsAt = Date.now();
+    if (S.acct) S.acct.friendsIn = F.inb.length;
+    paintFriendDot();
+    paintFriends();
+  }
+  function paintFriends() {                      // the Locker's friends section, alone (the rest of the Locker stays put)
+    const el = $("#lk-friends");
+    if (el) el.innerHTML = friendsSection();
+  }
+  function paintFriendDot() {                    // a dot on the Locker tab while a friend request waits
+    const b = $("#tab-locker");
+    if (b) b.classList.toggle("m-new", !!(S.acct && S.acct.friendsIn > 0));
+  }
+
+  async function addFriend() {
+    const el = $("#fr-code"), code = String((el && el.value) || "").toUpperCase().replace(/[^A-Z]/g, "");
+    if (code.length !== 8) { toast("A friend code is 8 letters, like KXTR-BMPL"); sfx("nope"); if (el) el.focus(); return; }
+    S.friendBusy = true;
+    paintFriends();
+    try {
+      const before = S.friends ? S.friends.friends.length : 0, F = await api("/api/friends/add", { code });
+      S.addCode = "";
+      gotFriends(F);
+      const now = F.friends.length > before;
+      sfx(now ? "jingle" : "confirm");
+      toast(now ? "You're friends now" : "Request sent: you'll be friends once they accept");
+    } catch (e) { toast(e.message); sfx("nope"); }
+    S.friendBusy = false;
+    paintFriends();
+  }
+
+  async function answerFriend(id, yes) {
+    try {
+      gotFriends(await api("/api/friends/answer", { id, yes }));
+      sfx(yes ? "jingle" : "tap");
+      if (yes) toast("You're friends now");
+    } catch (e) { toast(e.message); sfx("nope"); }
+  }
+
+  // ---- a friend's page: their player and level, their team, this week's game, the roster
+  async function openFriend(id) {
+    S.fpage = { id, data: null, err: "", sure: false };
+    const el = $("#friend");
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    paintFriend();
+    $(".m-show-card", el).scrollTop = 0;
+    $(".m-show-card", el).focus();
+    sfx("open");
+    try { const d = await api("/api/friends/team", { id }); if (S.fpage && S.fpage.id === id) S.fpage.data = d; }
+    catch (e) { if (S.fpage && S.fpage.id === id) S.fpage.err = e.message; }
+    paintFriend();
+  }
+
+  function closeFriend() {
+    const el = $("#friend");
+    if (el.hidden) return false;
+    el.hidden = true;
+    S.fpage = null;
+    unlock();
+    sfx("close");
+    return true;
+  }
+
+  function paintFriend() {
+    const P = S.fpage;
+    if (!P) return;
+    const d = P.data, f = (d && d.card) || friendById(P.id) || { id: P.id, tag: "", level: 1, title: "" }, me = S.acct && P.id === S.acct.id;
+    $("#friend-title").textContent = me ? "Your team" : f.tag || "Friend";
+    let h = '<div class="m-show-body m-fp"><div class="m-fp-head"><div class="m-fp-me">' + friendPlayer(f, "happy") + '</div><div class="m-fp-id">' +
+      '<div class="m-badge"><small>LV</small>' + (f.level || 1) + "</div><b>" + esc(f.tag) + "</b><small>" + esc([f.title, f.team ? f.team.lname : ""].filter(Boolean).join(" · ")) + "</small></div></div>";
+    if (!d) h += '<p class="m-small">' + (P.err ? esc(P.err) : "Reading their team from ESPN…") + "</p>";
+    else {
+      const T = d.team, g = d.game, L = d.league, [line, tone] = gameLine(g);
+      h += '<div class="m-h"><span>' + esc(T.name) + "</span><b>" + esc(L.name) + "</b></div>" +
+        '<div class="m-fp-stats"><span><b>' + esc(T.rec) + "</b><small>Record</small></span><span><b>" + esc(ordinal(T.rank)) + "</b><small>of " + L.size + "</small></span>" +
+        (T.streak ? "<span><b>" + esc(T.streak) + "</b><small>Streak</small></span>" : "") + (!L.cats ? "<span><b>" + n0(T.pf) + "</b><small>Points for</small></span>" : "") + "</div>";
+      if (g) {
+        const pts = (x) => (x.cats ? x.cats.join("-") : fmt1(x.pts));
+        h += '<div class="m-h"><span>Week ' + L.period + (g.done ? " · Final" : "") + '</span><b class="' + tone + '">' + esc(line.split(" vs ")[0]) + "</b></div>" +
+          '<div class="tc-card m-fp-game"><div class="m-fp-side tc-f1"><span class="m-nm">' + esc(T.name) + "</span><b>" + esc(pts(g)) + "</b></div>" +
+          '<span class="m-fp-vs">vs</span><div class="m-fp-side tc-f2"><span class="m-nm">' + esc(g.opp ? g.opp.name : "Bye") + "</span><b>" + esc(g.opp ? pts(g.opp) : "–") + "</b></div></div>";
+        const home = f.team && f.team.home, w = curWeek();
+        if (home && g.opp && !g.done && pairsOf(w.number).some((p) => p.includes(T.id) && p.includes(g.opp.id))) {
+          h += '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-act="fwatch" data-a="' + T.id + '" data-b="' + g.opp.id + '">Watch their game ►</button></div>';
+        }
+      }
+      const groups = [["start", "Starting"], ["bench", "Bench"], ["ir", "Injured reserve"]];
+      h += groups.map(([k, label]) => {
+        const ps = (T.roster || []).filter((p) => p.slot === k);
+        return ps.length ? '<div class="m-h"><span>' + label + "</span><b>" + ps.length + '</b></div><ul class="m-fp-roster">' + ps.map((p) =>
+          '<li><span class="m-nm">' + esc(p.name) + "<small>" + esc([p.pos, p.nba].filter(Boolean).join(" · ")) + "</small></span>" +
+          (p.hurt ? '<span class="m-fp-hurt">' + esc(p.hurt) + "</span>" : "") + "</li>").join("") + "</ul>" : "";
+      }).join("");
+    }
+    if (!me && S.friends && S.friends.friends.some((x) => x.id === P.id)) {
+      h += '<div class="m-row-btns m-fp-foot"><button class="m-btn' + (P.sure ? " m-sure" : "") + '" type="button" data-act="friend-remove">' +
+        (P.sure ? "Tap again to remove " + esc(f.tag) : "Remove friend") + "</button></div>";
+    }
+    $("#friend-body").innerHTML = h + "</div>";
+  }
+
+  async function removeFriend() {
+    const P = S.fpage;
+    if (!P) return;
+    if (!P.sure) { P.sure = true; paintFriend(); sfx("confirm"); return; }
+    try { gotFriends(await api("/api/friends/remove", { id: P.id })); closeFriend(); toast("Removed from your friends"); }
+    catch (e) { toast(e.message); sfx("nope"); }
+  }
+
+  // ---- an account whose team plays in another league: its team and its friends (coins, levels and the Shop are this league's)
+  function outsiderLocker(a) {
+    const f = myCard(), x = a.ext;
+    return '<div class="m-xl"><div class="m-xl-me">' + friendPlayer(f, "happy") + '</div><div class="m-xl-id"><b>' + esc(a.tag) + "</b>" +
+      "<small>" + esc(x.name) + "</small><small>" + esc(x.lname) + "</small></div></div>" +
+      '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-friend="' + esc(a.id) + '">Your team this week ►</button></div>' +
+      '<div id="lk-friends">' + friendsSection() + "</div>" +
+      '<p class="m-note">You play in ' + esc(x.lname) + ". Here you follow your friends' teams in any league, and " + esc(S.snap.league || "this league") +
+      " as a spectator. Coins, levels and the Shop belong to " + esc(S.snap.league || "this league") + "'s teams.</p>" +
+      '<div class="m-h"><span>Account</span></div><p class="m-small">Signed in as <b>' + esc(a.user || "") + "</b>. Connected to " + esc(x.name) + " in " + esc(x.lname) + ".</p>" +
+      '<div class="m-row-btns"><button class="m-btn" type="button" data-act="signout">Sign out</button>' +
+      '<button class="m-btn" type="button" data-act="signout-all">Sign out everywhere</button></div>';
+  }
+
+  // ---- connecting a team from another league: its ESPN link (or league ID), then the team, then the abbreviation check
+  function espnLink(s) {                         // { league, team } from an ESPN team or league link or an ID typed in; null if neither
+    s = String(s || "").trim();
+    if (/^\d{3,12}$/.test(s)) return { league: s, team: null };
+    try {
+      const u = new URL(s), l = u.searchParams.get("leagueId");
+      if (l && /^\d{1,12}$/.test(l)) return { league: l, team: +u.searchParams.get("teamId") || null, other: !/basketball|fba/.test(u.pathname + u.hostname) };
+    } catch (e) { /* not a link */ }
+    return null;
+  }
+
+  function otherLeagueStep(L) {                  // the account overlay's: find your league, pick your team
+    const teams = (L.teams || []).map((t) => '<button class="m-team' + (t.id === L.want ? " m-pick" : "") + '" type="button" data-xteam="' + t.id + '"><span>' + esc(t.name) +
+      "<small>" + esc(t.abbrev) + "</small></span></button>").join("");
+    return "<p>Play in another ESPN league? Connect your team from there: your friends will see it, and you'll see theirs. " +
+      "(Coins, levels and the Shop are for " + esc(S.snap.league || "this league") + "'s teams.)</p>" +
+      '<form class="m-code-form" data-form="xleague"><input id="xl-in" value="' + esc(L.typed || "") + '" placeholder="Your ESPN team link, or the league ID" aria-label="Your ESPN team link or league ID"' +
+      ' autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="m-btn m-btn-hi" type="submit"' + (L.busy ? " disabled" : "") + ">" +
+      (L.busy ? "Finding it…" : "Find my league") + "</button></form>" +
+      '<p class="m-small">On espn.com or in the ESPN Fantasy app, open your team and copy its link (it has <b>leagueId=</b> in it). The league must be viewable by the public on ESPN.</p>' +
+      (L.msg ? '<p class="m-login-msg m-bad" role="alert">' + esc(L.msg) + "</p>" : "") +
+      (teams ? '<div class="m-h"><span>' + esc(L.lname || "Your league") + '</span><b>Which team is yours?</b></div><div class="m-teams">' + teams + "</div>" : "") +
+      '<div class="m-row-btns m-login-alt"><button class="m-chip" type="button" data-act="login-restart">Back</button>' +
+      '<button class="m-chip" type="button" data-act="signout">Sign out</button></div>';
+  }
+
+  async function findLeague() {
+    const L = S.login, el = $("#xl-in");
+    if (!L || L.busy || !el) return;
+    L.typed = el.value;
+    const p = espnLink(L.typed);
+    if (!p) { L.msg = "Paste your team's link from ESPN (it has leagueId= in it), or type the league ID."; sfx("nope"); renderAcct(); return; }
+    if (p.other) { L.msg = "That's not a basketball league: only ESPN fantasy basketball leagues can be connected."; sfx("nope"); renderAcct(); return; }
+    Object.assign(L, { busy: true, msg: "", teams: null });
+    renderAcct();
+    try {
+      const r = await api("/api/link/league", { league: p.league });
+      Object.assign(L, { league: r.league, lname: r.name, teams: r.teams, want: p.team });
+      sfx("confirm");
+    } catch (e) { L.msg = e.message; sfx("nope"); }
+    L.busy = false;
+    renderAcct();
+  }
+
+  // ------------------------------------------------------------------------------------------ sharing
+  // Bragging rights: a score, the week's scoreboard, the standings, a recap, a trade, your player or a new level
+  // becomes a square picture card in the app's pixel style, drawn on a canvas (each player is read off its own CSS
+  // layers, so every outfit and body shows as it does in the app), with a caption that brings people in and a link
+  // that opens the app at the same thing (#recap-8-1, #watch-9-1-6, #join…; see route()). The phone's share sheet
+  // takes the picture to Messages, WhatsApp, Instagram and the rest; X, Facebook, WhatsApp, Reddit and email links
+  // carry the caption and the link from a computer; the picture can be saved and the caption copied.
+  const HOME = location.origin + location.pathname.replace(/[^/]*$/, "");
+  const CARD = 1080, PXF = '"TC Pixel", ui-monospace, Menlo, monospace';
+  const CK = { bg: "#13112a", dot: "#1b1838", panel: "#201c44", me: "#2a2456", line: "#4d4685", shade: "#05040d", night: "#0d0b14",
+               text: "#f3efe0", muted: "#b3acd6", hi: "#ffcf3f", p1: "#d28e05", p2: "#e24d8b", teal: "#2de2e6", good: "#39ff14",
+               bad: "#ff4d5e", floor: "#c98c52", plank: "#b07440", chalk: "#f4efe1" };
+  const fmtPts = (v, proj) => (v === null || v === undefined ? "–" : (proj ? "~" : "") + n0(v));
+  const slug = () => String(S.snap.league || "fantasy").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "fantasy";
+
+  function shadowsOf(v) {                        // a computed box-shadow: [[colour, x, y]] for each crisp one
+    const out = [], one = (p) => {
+      const col = (p.match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/i) || [])[0];
+      if (!col || /inset/.test(p) || /rgba\([^)]*,\s*0(\.0*)?\s*\)/.test(col)) return;
+      const n = p.replace(col, "").match(/-?[\d.]+px/g) || [];
+      if (n.length >= 2 && !(parseFloat(n[2]) > 0)) out.push([col, parseFloat(n[0]), parseFloat(n[1])]);
+    };
+    let depth = 0, from = 0;
+    for (let i = 0; i < v.length; i++) {
+      const c = v[i];
+      if (c === "(") depth++;
+      else if (c === ")") depth--;
+      else if (c === "," && !depth) { one(v.slice(from, i)); from = i + 1; }
+    }
+    one(v.slice(from));
+    return out;
+  }
+
+  const pxCache = new Map();
+  function pixelsOf(html) {                      // a .tc-px picture as [[x, y, colour]] in its own pixels, read off its layers
+    if (pxCache.has(html)) return pxCache.get(html);
+    let host = $("#px-host");
+    if (!host) { host = document.createElement("div"); host.id = "px-host"; host.setAttribute("aria-hidden", "true"); document.body.appendChild(host); }
+    host.innerHTML = html;
+    const root = host.firstElementChild, out = [];
+    if (root) {
+      const fs = parseFloat(getComputedStyle(host).fontSize) || 20, r0 = root.getBoundingClientRect();
+      const brim = root.classList.contains("m-hat") ? parseFloat(root.style.getPropertyValue("--brim")) : NaN;
+      for (const el of root.children) {
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.boxShadow === "none" || cs.opacity === "0") continue;
+        const r = el.getBoundingClientRect(), hair = el.classList.contains("tc-l1");
+        for (const [col, dx, dy] of shadowsOf(cs.boxShadow)) {
+          const x = Math.round((r.left - r0.left + dx) / fs), y = Math.round((r.top - r0.top + dy) / fs);
+          if (!(hair && y <= brim)) out.push([x, y, col]);          // under a hat: the hair below its brim, as the CSS clips it
+        }
+      }
+    }
+    host.innerHTML = "";
+    if (pxCache.size > 80) pxCache.clear();
+    pxCache.set(html, out);
+    return out;
+  }
+
+  function shareLook(t, mood, bare) {            // a team's player as HTML (bare: no aura, pet or back piece, for a head in a list)
+    const w = wearing(t);
+    if (!bare || !w) return player(t, mood);
+    const on = Object.assign({}, w.on);
+    ["aura", "pet", "back"].forEach((k) => delete on[k]);
+    return player(t, mood, { on, body: w.body, num: w.num });
+  }
+
+  function cPx(g, px, x0, y0, s, rows) {         // pixels at scale s; rows: [from, to) to crop
+    for (const [x, y, c] of px) {
+      if (rows && (y < rows[0] || y >= rows[1])) continue;
+      g.fillStyle = c;
+      g.fillRect(x0 + x * s, y0 + (y - (rows ? rows[0] : 0)) * s, s, s);
+    }
+  }
+  function cPlayer(g, t, cx, floor, s, mood) {   // a whole player, centred on cx, standing on the line at y = floor
+    cPx(g, pixelsOf(shareLook(t, mood || "happy")), Math.round(cx - 10 * s), floor - 34 * s, s);
+  }
+  function cHead(g, t, x0, y0, s) {              // head and shoulders, like face(): 17 rows from the top of the hair or hat
+    const px = pixelsOf(shareLook(t, "happy", true)).filter((p) => p[0] >= 0 && p[0] < 20);
+    const tops = px.filter((p) => p[0] > 1 && p[0] < 18 && p[1] < 14).map((p) => p[1]);
+    const top = tops.length ? Math.min(...tops) : 2;
+    cPx(g, px, x0, y0, s, [top, top + 17]);
+  }
+
+  function cTxt(g, s, x, y, size, color, align, maxW) {   // the pixel font (a font pixel is size/8), a step smaller until it fits
+    s = String(s);
+    let sz = size;
+    g.textAlign = align || "left";
+    g.textBaseline = "alphabetic";
+    for (;;) {
+      g.font = sz + "px " + PXF;
+      if (!maxW || sz <= 16 || g.measureText(s).width <= maxW) break;
+      sz -= 8;
+    }
+    g.fillStyle = color;
+    g.fillText(s, x, y);
+    return sz;
+  }
+  function cTxtS(g, s, x, y, size, color, align, maxW) {  // with a hard shadow, like the app's headings
+    const sz = cTxt(g, s, x + size / 8, y + size / 8, size, CK.shade, align, maxW);
+    cTxt(g, s, x, y, sz, color, align, maxW);
+  }
+  function cBox(g, x, y, w, h, fill, edge) {     // a panel with an edge and a hard shadow, like .tc-card
+    g.fillStyle = CK.shade; g.fillRect(x + 8, y + 8, w, h);
+    g.fillStyle = edge || CK.line; g.fillRect(x, y, w, h);
+    g.fillStyle = fill || CK.panel; g.fillRect(x + 4, y + 4, w - 8, h - 8);
+  }
+  function cFloor(g, y, h) {                     // a strip of the court: maple boards under a chalk line
+    g.fillStyle = CK.floor; g.fillRect(0, y, CARD, h);
+    g.fillStyle = CK.plank;
+    for (let x = 60; x < CARD; x += 120) g.fillRect(x, y, 4, h);
+    g.fillStyle = CK.chalk; g.fillRect(0, y, CARD, 6);
+  }
+  function cLed(g, s, x, y, size, color, align) { // a scoreboard number, its unlit 8s behind it
+    g.textAlign = align || "center";
+    g.textBaseline = "alphabetic";
+    g.font = size + "px " + PXF;
+    g.fillStyle = "rgba(255, 255, 255, .07)";
+    g.fillText(s.replace(/\d/g, "8"), x, y);
+    g.fillStyle = color;
+    g.fillText(s, x, y);
+  }
+  function cMeter(g, x, y, w, p, label) {        // the win-chance meter: the two sides' colours, the split marked
+    const a = Math.max(8, Math.min(w - 8, Math.round(w * p)));
+    g.fillStyle = CK.shade; g.fillRect(x + 6, y + 6, w, 32);
+    g.fillStyle = CK.p1; g.fillRect(x, y, a, 32);
+    g.fillStyle = CK.p2; g.fillRect(x + a, y, w - a, 32);
+    g.fillStyle = CK.night; g.fillRect(x + a - 3, y - 6, 6, 44);
+    cTxt(g, pct(p), x, y - 18, 32, CK.p1, "left");
+    cTxt(g, pct(1 - p), x + w, y - 18, 32, CK.p2, "right");
+    if (label) cTxt(g, label.toUpperCase(), x + w / 2, y - 18, 24, CK.muted, "center");
+  }
+  function cStamp(g, s, x, y, color) {           // the result, stamped on at an angle
+    g.save();
+    g.translate(x, y);
+    g.rotate(-0.1);
+    g.font = "64px " + PXF;
+    const w = g.measureText(s).width + 56;
+    g.fillStyle = color; g.fillRect(-w / 2, -54, w, 88);
+    g.fillStyle = CK.bg; g.fillRect(-w / 2 + 8, -46, w - 16, 72);
+    cTxt(g, s, 0, 12, 64, color, "center");
+    g.restore();
+  }
+
+  function cFrame(kicker) {                      // the board: the league up top, the way in down below
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = CARD;
+    const g = cv.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = CK.bg; g.fillRect(0, 0, CARD, CARD);
+    g.fillStyle = CK.dot;
+    for (let y = 160; y < CARD - 130; y += 40) for (let x = 20; x < CARD; x += 40) g.fillRect(x, y, 4, 4);
+    g.fillStyle = CK.night; g.fillRect(0, 0, CARD, 128); g.fillRect(0, CARD - 112, CARD, 112);
+    g.fillStyle = CK.hi; g.fillRect(0, 128, CARD, 6); g.fillRect(0, CARD - 118, CARD, 6);
+    cTxtS(g, String(S.snap.league || "").toUpperCase(), 48, 88, 48, CK.hi, "left", kicker ? 500 : CARD - 96);
+    if (kicker) cTxt(g, kicker.toUpperCase(), CARD - 48, 84, 32, CK.text, "right", 460);
+    cTxt(g, "Join us and make fantasy more fun", 48, CARD - 66, 24, CK.muted, "left", CARD - 96);
+    cTxt(g, HOME.replace(/^https?:\/\//, "").replace(/\/$/, ""), 48, CARD - 24, 32, CK.teal, "left", CARD - 96);
+    return { cv, g };
+  }
+
+  // ---- the cards
+  function scoreInfo(n, a, b) {                  // a matchup as the Scores tab tells it: points (or projections), the odds, who won
+    const w = weekNo(n), state = w ? weekState(w) : "final", r = state === "final" ? resultOf(n, a, b) : null;
+    const m = { n, a, b, state, pts: [null, null], p: pWin(n, a, b), won: [false, false], proj: false };
+    if (r) {
+      const flip = r.home !== a, pre = flip ? r.p_away : r.p_home;
+      m.pts = flip ? [r.away_total, r.home_total] : [r.home_total, r.away_total];
+      m.won = [r.winner === (flip ? "AWAY" : "HOME"), r.winner === (flip ? "HOME" : "AWAY")];
+      m.p = typeof pre === "number" ? pre : null;
+    } else if (state === "live") m.pts = [soFar(n, a), soFar(n, b)];
+    else if (state === "upcoming") { m.pts = [a, b].map((t) => { const x = projOf(n, t); return x ? x.mean : null; }); m.proj = true; }
+    m.when = !w ? "" : state === "final" ? "Final" : state === "live" ? "Day " + (P.daysBetween(w.start, today()) + 1) + " of " + (P.daysBetween(w.start, w.end) + 1) :
+      "Tips off " + title(P.dayLabel(w.start));
+    return m;
+  }
+
+  function scoreCard(m) {                        // one game: both players on the court, the scoreboard over them
+    const { cv, g } = cFrame("Week " + m.n + " · " + m.when), cx = [270, 810], col = [CK.p1, CK.p2];
+    if (m.state === "live" && S.air) { cBox(g, CARD / 2 - 92, 158, 184, 54, CK.night, CK.bad); cTxt(g, "LIVE", CARD / 2, 198, 32, CK.bad, "center"); }
+    [m.a, m.b].forEach((t, k) => {
+      cTxtS(g, name(t).toUpperCase(), cx[k], 278, 40, CK.text, "center", 480);
+      cTxt(g, [recOf(t), m.won[k] ? "WIN" : ""].filter(Boolean).join(" · "), cx[k], 322, 24, m.won[k] ? CK.good : CK.muted, "center", 480);
+      cLed(g, fmtPts(m.pts[k], m.proj), cx[k], 446, 96, m.won[1 - k] ? CK.muted : col[k]);
+    });
+    cTxt(g, m.proj ? "PROJ" : "VS", CARD / 2, 424, 32, CK.muted, "center");
+    const mood = (k) => (m.state === "final" ? (m.won[k] ? "grin" : m.won[1 - k] ? "sad" : "ready") : "happy");
+    cFloor(g, 812, 30);
+    [m.a, m.b].forEach((t, k) => cPlayer(g, t, cx[k], 818, 10, mood(k)));
+    if (m.p !== null) cMeter(g, 150, 900, CARD - 300, m.p, m.state === "final" ? "Before the week" : "Win chance");
+    return cv;
+  }
+
+  function weekCard(n) {                         // the week's scoreboard: every game, your own first
+    const w = weekNo(n), st = w ? weekState(w) : "final";
+    const ms = pairsOf(n).filter((x) => x[0] != null && x[1] != null).map(([a, b]) => (b === S.team ? scoreInfo(n, b, a) : scoreInfo(n, a, b)))
+      .sort((x, y) => (y.a === S.team ? 1 : 0) - (x.a === S.team ? 1 : 0));
+    const { cv, g } = cFrame("Week " + n + (ms[0] && ms[0].when ? " · " + ms[0].when : ""));
+    cTxtS(g, st === "upcoming" ? "THIS WEEK'S GAMES" : st === "final" ? "FINAL SCORES" : "SCORES", CARD / 2, 206, 40, CK.hi, "center");
+    const top = 236, rh = Math.min(120, Math.floor((CARD - 130 - top) / Math.max(1, ms.length)));
+    ms.forEach((m, i) => {
+      const y = top + i * rh, h = rh - 18, mine = S.team !== null && m.a === S.team, s = Math.max(2, Math.min(5, Math.floor((h - 12) / 17)));
+      cBox(g, 40, y, CARD - 80, h, mine ? CK.me : CK.panel, mine ? CK.hi : CK.line);
+      cHead(g, m.a, 56, y + 8, s);
+      cHead(g, m.b, CARD - 56 - 20 * s, y + 8, s);
+      const nx = 56 + 20 * s + 16, rx = CARD - 56 - 20 * s - 16;
+      cTxt(g, name(m.a).toUpperCase(), nx, y + 40, 24, CK.text, "left", 330);
+      cTxt(g, name(m.b).toUpperCase(), rx, y + 40, 24, CK.text, "right", 330);
+      const sub = (k) => (m.state === "upcoming" && m.p !== null ? pct(k ? 1 - m.p : m.p) : recOf(k ? m.b : m.a));
+      cTxt(g, sub(0), nx, y + h - 16, 24, CK.muted, "left");
+      cTxt(g, sub(1), rx, y + h - 16, 24, CK.muted, "right");
+      const c = (k) => (m.won[k] ? CK.hi : m.won[1 - k] ? CK.muted : k ? CK.p2 : CK.p1);
+      cLed(g, fmtPts(m.pts[0], m.proj), CARD / 2 - 26, y + h - 14, 40, c(0), "right");
+      cLed(g, fmtPts(m.pts[1], m.proj), CARD / 2 + 26, y + h - 14, 40, c(1), "left");
+      cTxt(g, "-", CARD / 2, y + h - 20, 32, CK.muted, "center");
+    });
+    if (!ms.length) cTxt(g, "NO GAMES THIS WEEK", CARD / 2, 520, 32, CK.muted, "center");
+    return cv;
+  }
+
+  function tableCard(view) {                     // the standings (or the season forecast), a row a team
+    const fc = view === "forecast", rows = (fc ? S.snap.forecast : S.snap.standings) || [];
+    const { cv, g } = cFrame(fc ? "Season forecast" : "Standings · week " + curWeek().number);
+    const top = 190, rh = Math.min(64, Math.floor((CARD - 140 - top) / Math.max(1, rows.length))), s = Math.max(2, Math.min(3, Math.floor((rh - 8) / 17)));
+    cTxt(g, "#", 72, 176, 24, CK.muted, "center");
+    cTxt(g, "TEAM", 184, 176, 24, CK.muted, "left");
+    cTxt(g, fc ? "WINS" : "W-L", 820, 176, 24, CK.muted, "right");
+    cTxt(g, fc ? "1ST" : "+/-", CARD - 60, 176, 24, CK.muted, "right");
+    rows.forEach((r, i) => {
+      const y = top + i * rh, mine = S.team !== null && r.team_id === S.team, mid = y + Math.round(rh / 2) + 12;
+      if (mine || i % 2) { g.fillStyle = mine ? CK.me : "#18153a"; g.fillRect(40, y + 2, CARD - 80, rh - 4); }
+      if (mine) { g.fillStyle = CK.hi; g.fillRect(40, y + 2, 6, rh - 4); }
+      cTxt(g, String(r.rank), 72, mid, 32, i === 0 ? CK.hi : CK.text, "center");
+      cHead(g, r.team_id, 108, y + Math.round((rh - 17 * s) / 2), s);
+      cTxt(g, name(r.team_id).toUpperCase(), 184, mid, 24, CK.text, "left", 500);
+      if (fc) {
+        cTxt(g, fmt1(r.exp_wins), 820, mid, 32, CK.text, "right");
+        cTxt(g, pct(r.p_first), CARD - 60, mid, 24, CK.teal, "right");
+      } else {
+        const v = +r.vs_expected || 0;
+        cTxt(g, r.record, 820, mid, 32, CK.text, "right");
+        cTxt(g, (v > 0 ? "+" : v < 0 ? "-" : "") + fmt1(Math.abs(v)), CARD - 60, mid, 24, v > 0.4 ? CK.good : v < -0.4 ? CK.bad : CK.muted, "right");
+      }
+    });
+    return cv;
+  }
+
+  function recapCard(wk, t) {                    // a week's results screen: the board, the stamp, the top performers, the coins
+    const R = recapOf(wk, t), res = RESULT[R.result] || ["Final", "t"], cx = [270, 810];
+    const { cv, g } = cFrame("Week " + wk + " recap");
+    [[t, R.pts], [R.opp, R.opp_pts]].forEach(([x, pts], k) => {
+      cTxtS(g, name(x).toUpperCase(), cx[k], 214, 32, CK.text, "center", 470);
+      cTxt(g, recAfter(x, wk), cx[k], 254, 24, CK.muted, "center");
+      cLed(g, fmt1(+pts || 0), cx[k], 344, 72, k ? CK.p2 : CK.p1);
+    });
+    const mood = { W: ["grin", "sad"], L: ["sad", "grin"] }[R.result] || ["ready", "ready"];
+    cFloor(g, 652, 26);
+    cPlayer(g, t, cx[0], 658, 8, mood[0]);
+    cPlayer(g, R.opp, cx[1], 658, 8, mood[1]);
+    cStamp(g, res[0].toUpperCase(), CARD / 2, 500, { w: CK.good, l: CK.bad }[res[1]] || CK.hi);
+    const top = (R.top || []).slice(0, 3);
+    if (top.length) cTxt(g, "TOP PERFORMERS", 48, 726, 24, CK.hi);
+    if (typeof R.coins === "number") cTxt(g, "+" + n0(R.coins) + " COINS", CARD - 48, 726, 24, CK.hi, "right");
+    top.forEach((p, i) => {
+      const y = 742 + i * 70;
+      cBox(g, 40, y, CARD - 80, 56, i ? CK.panel : CK.me, i ? CK.line : CK.hi);
+      cTxt(g, (i + 1) + ". " + String(p[0]).toUpperCase() + (i ? "" : "  MVP"), 64, y + 40, 24, i ? CK.text : CK.hi, "left", 720);
+      cTxt(g, fmt1(+p[3] || 0) + " PTS", CARD - 64, y + 40, 24, CK.teal, "right");
+    });
+    return cv;
+  }
+
+  function tradeCard(tr, idea) {                 // a trade at center court: both players, what each side gets (idea: one that hasn't been made)
+    let [a, b] = tr.teams;
+    if (b === S.team) [a, b] = [b, a];
+    const { cv, g } = cFrame(idea ? "Trade idea" : "Trade · " + md(tr.date)), cx = [270, 810];
+    cTxtS(g, idea ? "DEAL?" : "TRADE!", CARD / 2, 268, 112, CK.hi, "center");
+    cFloor(g, 690, 26);
+    [a, b].forEach((t, k) => {
+      cTxt(g, name(t).toUpperCase(), cx[k], 352, 24, k ? CK.p2 : CK.p1, "center", 470);
+      cPlayer(g, t, cx[k], 696, 8, "grin");
+      const list = tr.got[String(t)] || [], x = k ? 556 : 40;
+      cBox(g, x, 738, 484, 200, CK.panel, k ? CK.p2 : CK.p1);
+      cTxt(g, "GETS", x + 24, 780, 24, k ? CK.p2 : CK.p1);
+      list.slice(0, 3).forEach((p, i) => cTxt(g, String(p[0]), x + 24, 822 + i * 36, 24, CK.text, "left", 436));
+      if (list.length > 3) cTxt(g, "+" + (list.length - 3) + " more", x + 460, 780, 24, CK.muted, "right");
+    });
+    cTxt(g, "►", CARD / 2, 528, 48, CK.p1, "center");          // the swap: one each way
+    cTxt(g, "◄", CARD / 2, 596, 48, CK.p2, "center");
+    return cv;
+  }
+
+  function playerCard(t, a, header) {            // your player in the spotlight, on a pedestal, with its name plate
+    const { cv, g } = cFrame(a ? "Level " + a.level + " · " + a.title : name(t));
+    g.fillStyle = "rgba(255, 243, 176, .09)";
+    g.beginPath(); g.moveTo(CARD / 2 - 80, 134); g.lineTo(CARD / 2 + 80, 134); g.lineTo(CARD / 2 + 300, 800); g.lineTo(CARD / 2 - 300, 800); g.closePath(); g.fill();
+    if (header) cTxtS(g, header, CARD / 2, 238, 80, CK.hi, "center", CARD - 96);
+    if (a) {
+      cBox(g, 72, header ? 284 : 176, 136, 120, CK.hi, CK.shade);
+      cTxt(g, "LV", 140, (header ? 284 : 176) + 44, 24, CK.night, "center");
+      cTxt(g, String(a.level), 140, (header ? 284 : 176) + 104, 56, CK.night, "center");
+    }
+    g.fillStyle = CK.chalk; g.fillRect(CARD / 2 - 210, 772, 420, 40);
+    g.fillStyle = CK.floor; g.fillRect(CARD / 2 - 202, 778, 404, 28);
+    cPlayer(g, t, CARD / 2, 790, 12, "happy");
+    cBox(g, 120, 836, CARD - 240, 104, CK.night, CK.hi);
+    cTxt(g, String(a ? a.tag : name(t)).toUpperCase(), CARD / 2, 884, 40, CK.hi, "center", CARD - 300);
+    const sub = a ? name(t) + " · " + Object.keys(a.ach || {}).length + " of " + (SHOP.achievements || []).length + " trophies" : "Make your own player";
+    cTxt(g, sub.toUpperCase(), CARD / 2, 920, 24, CK.muted, "center", CARD - 300);
+    return cv;
+  }
+
+  function codeCard(code) {                      // your friend code on a card: your player, the code in lights
+    const f = myCard(), { cv, g } = cFrame("Add me");
+    cTxtS(g, "ADD ME!", CARD / 2, 250, 96, CK.hi, "center");
+    g.fillStyle = "rgba(255, 243, 176, .08)";
+    g.beginPath(); g.moveTo(CARD / 2 - 70, 280); g.lineTo(CARD / 2 + 70, 280); g.lineTo(CARD / 2 + 250, 700); g.lineTo(CARD / 2 - 250, 700); g.closePath(); g.fill();
+    cFloor(g, 690, 26);
+    cPx(g, pixelsOf(friendPlayer(f, "grin")), CARD / 2 - 100, 696 - 34 * 10, 10);
+    cBox(g, 120, 744, CARD - 240, 196, CK.night, CK.hi);
+    cTxt(g, "MY FRIEND CODE", CARD / 2, 792, 24, CK.muted, "center");
+    cLed(g, fmtCode(code), CARD / 2, 872, 72, CK.hi);
+    cTxt(g, (f.tag + (f.team ? " · " + f.team.name : "")).toUpperCase(), CARD / 2, 918, 24, CK.text, "center", CARD - 300);
+    return cv;
+  }
+
+  function inviteCard() {                        // the app itself: what it does, and the league's players lined up
+    const { cv, g } = cFrame("Join us");
+    cTxtS(g, "YOUR LEAGUE,", CARD / 2, 262, 88, CK.hi, "center", CARD - 96);
+    cTxtS(g, "PLAYED LIVE", CARD / 2, 370, 88, CK.hi, "center", CARD - 96);
+    ["Live scores and win odds", "Weekly recaps and trades", "A pixel player you dress up"].forEach((l, i) =>
+      cTxt(g, "► " + l.toUpperCase(), CARD / 2, 466 + i * 54, 32, i === 1 ? CK.text : CK.teal, "center", CARD - 96));
+    const teams = S.snap.teams.map((x) => x.id).slice(0, 5);
+    cFloor(g, 900, 44);
+    teams.forEach((t, i) => cPlayer(g, t, CARD / 2 + (i - (teams.length - 1) / 2) * 196, 906, 6, "grin"));
+    return cv;
+  }
+
+  // ---- what to share: a card, a caption that brings people in, and the link to the same thing in the app
+  function shareSpec(what) {
+    const [kind, x, y] = String(what).split(":"), L = S.snap.league || "our league", file = (k) => slug() + "-" + k + ".png";
+    if (kind === "score") {
+      const g = gameMatchup();
+      if (g.a === null || g.b === null) return null;
+      const m = scoreInfo(g.w.number, g.a, g.b), c = S.court;
+      if (m.state === "live" && c && c.n === m.n && c.a === m.a && c.b === m.b) m.pts = c.score.slice();   // the court's own count
+      const line = name(m.a) + " " + fmtPts(m.pts[0], m.proj) + ", " + name(m.b) + " " + fmtPts(m.pts[1], m.proj);
+      const head = "Week " + m.n + (m.state === "final" ? ", final: " : m.state === "live" ? ", " + m.when.toLowerCase() + ": " : ", projected: ");
+      return { title: "Share the score", what: "score", alt: line, name: file("week-" + m.n + "-score"), url: HOME + "#watch-" + m.n + "-" + m.a + "-" + m.b,
+               text: head + line + (m.p !== null && m.state !== "final" ? " (" + pct(m.p) + " to win for " + name(m.a) + ")" : "") + ". Watch it live and make fantasy more fun:",
+               draw: () => scoreCard(m) };
+    }
+    if (kind === "week") {
+      const n = +x || curWeek().number, w = weekNo(n), st = w ? weekState(w) : "final";
+      return { title: "Share the scores", what, alt: "Week " + n + " scores in " + L, name: file("week-" + n + "-scores"), url: HOME + "#scores-" + n,
+               text: "Week " + n + (st === "final" ? ", the final scores" : st === "live" ? ", the scores so far" : ", the games and the odds") + " in " + L + (/[!?.]$/.test(L) ? " " : ". ") +
+                     "See every game and make fantasy more fun:",
+               draw: () => weekCard(n) };
+    }
+    if (kind === "table") {
+      const fc = x === "forecast";
+      const top = fc ? (S.snap.forecast || []).slice().sort((p, q) => q.p_first - p.p_first).slice(0, 3).map((r) => name(r.team_id) + " " + pct(r.p_first)).join(", ")
+                     : (S.snap.standings || []).slice(0, 3).map((r) => r.rank + ". " + name(r.team_id) + " (" + r.record + ")").join(", ");
+      return { title: fc ? "Share the forecast" : "Share the standings", what, alt: (fc ? "The season forecast" : "The standings") + " in " + L,
+               name: file(fc ? "forecast" : "standings"), url: HOME + "#table",
+               text: fc ? "Who finishes first? " + top + ". See the " + L + " forecast and make fantasy more fun:"
+                        : "The standings: " + top + ". See who's been lucky in " + L + " and make fantasy more fun:",
+               draw: () => tableCard(fc ? "forecast" : "standings") };
+    }
+    if (kind === "recap") {
+      const wk = +x, t = +y, R = recapOf(wk, t);
+      if (!R) return null;
+      const verb = { W: "beat", L: "lost to", T: "tied" }[R.result] || "played", mvp = (R.top || [])[0];
+      const line = name(t) + " " + verb + " " + name(R.opp) + " " + fmt1(+R.pts || 0) + "-" + fmt1(+R.opp_pts || 0);
+      return { title: "Share the recap", what, alt: "Week " + wk + " recap: " + line, name: file("week-" + wk + "-recap"), url: HOME + "#recap-" + wk + "-" + t,
+               text: "Week " + wk + " recap: " + line + (mvp ? ". MVP: " + mvp[0] + ", " + fmt1(+mvp[3] || 0) + " pts" : "") + ". Watch the recap and make fantasy more fun:",
+               draw: () => recapCard(wk, t) };
+    }
+    if (kind === "trade") {
+      const id = String(what).slice(6), tr = tradeById(id);
+      if (!tr) return null;
+      let [a, b] = tr.teams;
+      if (b === S.team) [a, b] = [b, a];
+      return { title: "Share the trade", what, alt: "Trade: " + gets(tr, a) + "; " + gets(tr, b), name: file("trade-" + tr.date), url: HOME + "#trade-" + id,
+               text: "Trade! " + gets(tr, a) + "; " + gets(tr, b) + ". Watch it at center court and make fantasy more fun:",
+               draw: () => tradeCard(tr) };
+    }
+    if (kind === "deal") {                       // a trade idea from the Team tab: "deal:1:6:123.456:789"
+      const d = TEAM.deal(what);
+      if (!d) return null;
+      const line = d.teams.map((t) => gets(d, t)).join("; ");
+      return { title: "Share the trade idea", what, alt: "Trade idea: " + line, name: file("trade-idea"), url: HOME + "#" + d.go,
+               text: "What do you think of this trade? " + line + ". See what it does for both teams and make fantasy more fun:",
+               draw: () => tradeCard(d, true) };
+    }
+    if (kind === "player" || kind === "level") {
+      const t = S.team, a = API ? S.acct : null;
+      if (t === null || (kind === "level" && !a)) return null;
+      const who = a ? "level " + a.level + " " + a.title : name(t);
+      return { title: kind === "level" ? "Share your level" : "Share your player", what: kind, name: file(kind === "level" ? "level-" + a.level : "my-player"),
+               alt: "My player in " + L + (a ? ", " + who : ""), url: HOME + "#join",
+               text: kind === "level" ? "Level up! I just reached level " + a.level + ", " + a.title + ". Make your own player in " + L + " and make fantasy more fun:"
+                                      : "Meet my player" + (a ? ": " + who + ", " + (a.own || []).length + " things in the closet" : "") + ". Make your own in " + L + " and make fantasy more fun:",
+               draw: () => playerCard(t, a, kind === "level" ? "LEVEL UP!" : "") };
+    }
+    if (kind === "friend") {
+      const code = S.friends && S.friends.code;
+      if (!code || !connectedAcct()) return null;
+      return { title: "Send your friend code", what: kind, name: file("add-me"), alt: "Add me on " + L + ": friend code " + fmtCode(code), url: HOME + "#friend-" + code,
+               text: "Add me as a friend on " + L + "'s app with code " + fmtCode(code) + ": we'll see each other's matchups and teams, even in different leagues. Make fantasy more fun:",
+               draw: () => codeCard(code) };
+    }
+    if (kind === "invite") {
+      return { title: "Invite friends", what, alt: L + ": live scores, win odds, recaps and a pixel player you dress up", name: file("join-us"), url: HOME + "#join",
+               text: "Join " + L + " on our app: live scores, win odds, weekly recaps and a pixel player you dress up. Make fantasy more fun:",
+               draw: inviteCard };
+    }
+    return null;
+  }
+
+  const shareBtn = (what, label, chip) => '<button class="' + (chip ? "m-chip" : "m-btn") + ' m-share-btn" type="button" data-share="' + esc(what) + '">' +
+    glyph("share", 2) + "<span>" + esc(label) + "</span></button>";
+  const shareRow = (what, label) => '<div class="m-row-btns m-share-row">' + shareBtn(what, label) + "</div>";
+
+  function fontReady() {                         // the canvas draws in the pixel font only once it's loaded
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    return Promise.race([document.fonts.load("32px " + PXF).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  }
+
+  async function openShare(what) {
+    const sh = shareSpec(what);
+    if (!sh) { toast("Nothing to share here yet"); return; }
+    closeShare(true);
+    S.share = sh;
+    const el = $("#share");
+    el.hidden = false;
+    document.documentElement.classList.add("m-lock");
+    $("#share-title").textContent = sh.title;
+    paintShare();
+    $(".m-show-card", el).scrollTop = 0;
+    $(".m-show-card", el).focus();
+    sfx("open");
+    try {
+      await fontReady();
+      const cv = sh.draw();
+      sh.blob = await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("no picture"))), "image/png"));
+      if (S.share !== sh) return;                // closed (or another one opened) meanwhile
+      sh.img = URL.createObjectURL(sh.blob);
+      try { sh.file = new File([sh.blob], sh.name, { type: "image/png" }); } catch (e) { sh.file = null; }
+      sfx("snap");
+    } catch (e) { sh.err = true; }
+    if (S.share !== sh) return;
+    paintShare();
+    if (sh.blob && connectedAcct()) makeLink(sh);
+  }
+
+  const linkCache = {};
+  async function makeLink(sh) {                  // the card on the accounts server: a short link that unfurls into the picture
+    const key = sh.what + ":" + sh.blob.size;
+    if (linkCache[key]) { sh.link = linkCache[key]; paintShareRest(); return; }
+    sh.linking = true;
+    paintShareRest();
+    try {
+      const png = await new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(String(r.result).split(",")[1] || "");
+        r.onerror = () => rej(new Error("the picture didn't read"));
+        r.readAsDataURL(sh.blob);
+      });
+      const r = await api("/api/share", { png, title: sh.alt, text: sh.text.replace(/[:\s]+$/, "."), go: sh.url.split("#")[1] || "" });
+      sh.link = linkCache[key] = r.url;
+    } catch (e) { sh.linkErr = e.message; }
+    sh.linking = false;
+    if (S.share === sh) paintShareRest();
+  }
+
+  const shareUrl = (sh) => sh.link || sh.url;    // the picture's own link once there is one, else the app's
+  const canCopyPicture = () => !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
+
+  function shareLinks(sh) {                      // the caption and the link, for wherever there's no share sheet
+    const e = encodeURIComponent, url = shareUrl(sh), all = sh.text + " " + url;
+    return [["X", "https://twitter.com/intent/tweet?text=" + e(sh.text) + "&url=" + e(url)],
+            ["Facebook", "https://www.facebook.com/sharer/sharer.php?u=" + e(url)],
+            ["WhatsApp", "https://wa.me/?text=" + e(all)],
+            ["Reddit", "https://www.reddit.com/submit?url=" + e(url) + "&title=" + e(sh.text)],
+            ["Email", "mailto:?subject=" + e(sh.alt) + "&body=" + e(sh.text + "\n\n" + url)]];
+  }
+
+  function paintShare() {                        // the card, then the rest (the rest repaints alone when the link arrives)
+    const sh = S.share;
+    if (!sh) return;
+    $("#share-body").innerHTML = '<div class="m-show-body m-sh"><figure class="m-sh-fig">' +
+      (sh.img ? '<img src="' + sh.img + '" alt="' + esc(sh.alt) + '" width="' + CARD + '" height="' + CARD + '">' :
+        '<div class="m-sh-wait">' + (sh.err ? "The picture didn't draw here. The caption and link still go." : "Drawing the card…") + "</div>") +
+      "</figure>" + (sh.img && isApple() ? '<p class="m-small m-sh-tip">Or press and hold the picture to save it to Photos.</p>' : "") +
+      '<div id="sh-rest"></div></div>';
+    paintShareRest();
+  }
+
+  function paintShareRest() {
+    const sh = S.share, el = $("#sh-rest");
+    if (!sh || !el) return;
+    const native = typeof navigator.share === "function", pic = !!sh.blob;
+    const note = sh.linking ? "Making a link that shows this picture…" :
+      sh.link ? "This link shows the picture when it's pasted in Discord, Messages, WhatsApp, X or Facebook, and opens the app right at this." :
+      sh.linkErr ? "The picture link didn't work (" + sh.linkErr + "). This link opens the app right at this." :
+      API && pic && !(S.acct && S.acct.linked) ? "Sign in and connect your team for links that show the picture. This link opens the app right at this." :
+      "The link opens the app right at this" + (sh.url.endsWith("#join") ? ", ready to make an account." : ".");
+    el.innerHTML = '<p class="m-sh-text">' + esc(sh.text) + " <span>" + (sh.linking ? "…" : esc(shareUrl(sh))) + "</span></p>" +
+      '<div class="m-row-btns m-sh-main">' +
+      (native ? '<button class="m-btn m-btn-hi" type="button" data-act="share-native">' + glyph("share", 2) + "Share…</button>" : "") +
+      (pic && canCopyPicture() ? '<button class="m-btn' + (native ? "" : " m-btn-hi") + '" type="button" data-act="share-pic">Copy picture</button>' : "") +
+      '<button class="m-btn" type="button" data-act="share-copy">Copy link</button>' +
+      (pic ? '<button class="m-btn" type="button" data-act="share-save">Save picture</button>' : "") + "</div>" +
+      '<div class="m-h"><span>Or post it on</span></div><div class="m-sh-links">' + shareLinks(sh).map(([label, href]) =>
+        '<a class="m-chip" href="' + esc(href) + '"' + (href.startsWith("mailto:") ? "" : ' target="_blank" rel="noopener"') + ">" + esc(label) + "</a>").join("") + "</div>" +
+      '<p class="m-small m-sh-note" role="status">' + esc(note) + "</p>";
+  }
+
+  function shareNative() {                       // the phone's share sheet: the picture when it can take one, the caption and link always
+    const sh = S.share;
+    if (!sh || typeof navigator.share !== "function") return;
+    const data = { title: S.snap.league || "", text: sh.text + " " + shareUrl(sh) };
+    if (sh.file && navigator.canShare && navigator.canShare({ files: [sh.file] })) data.files = [sh.file];
+    else { data.text = sh.text; data.url = shareUrl(sh); }
+    navigator.share(data).then(() => sfx("confirm"), (e) => { if (!e || e.name !== "AbortError") copyShare(); });
+  }
+
+  function copyPicture() {                       // the card itself on the clipboard (and the caption, for places that only take text)
+    const sh = S.share;
+    if (!sh || !sh.blob || !canCopyPicture()) return;
+    const text = new Blob([sh.text + " " + shareUrl(sh)], { type: "text/plain" });
+    const put = (types) => navigator.clipboard.write([new ClipboardItem(types)]);
+    put({ "image/png": sh.blob, "text/plain": text }).catch(() => put({ "image/png": sh.blob }))
+      .then(() => { sfx("confirm"); toast("Copied the picture: paste it into a message"); },
+            () => toast("This browser won't copy pictures: use Save picture"));
+  }
+
+  function copyShare() {                         // the caption and the link (the picture's own link unfurls into it)
+    const sh = S.share;
+    if (!sh) return;
+    const all = sh.text + " " + shareUrl(sh);
+    (navigator.clipboard ? navigator.clipboard.writeText(all) : Promise.reject()).then(() => { sfx("confirm"); toast(sh.link ? "Copied: the link shows the picture" : "Copied the caption and link"); },
+      () => toast("Couldn't copy here. The link: " + shareUrl(sh)));
+  }
+
+  function saveShare() {
+    const sh = S.share;
+    if (!sh || !sh.img) return;
+    const a = document.createElement("a");
+    a.href = sh.img;
+    a.download = sh.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    sfx("coin");
+    toast("Saved " + sh.name);
+  }
+
+  function closeShare(quiet) {
+    const el = $("#share");
+    if (el.hidden) return false;
+    el.hidden = true;
+    if (S.share && S.share.img) URL.revokeObjectURL(S.share.img);
+    S.share = null;
+    unlock();
+    if (!quiet) sfx("close");
+    return true;
+  }
+
+  // ---- a shared link, opened: #watch-9-1-6, #scores-9, #recap-8-1, #trade-<id>, #deal-1-6-g123-t456, #join, or a tab's name
+  function route() {                             // returns false (nothing), true (a tab), "show" (a recap or trade) or "acct" (signing up)
+    const h = decodeURIComponent(location.hash.replace(/^#/, ""));
+    if (!h) return false;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* the link stays: fine */ }
+    closeMatch(true);
+    TEAM.close(true);
+    const go = (tab) => { S.dirty[tab] = true; show(tab); };    // drawn afresh: the week or the game may have changed
+    const weekOf = (n) => (weekNo(n) ? n : null);
+    let m;
+    if ((m = h.match(/^watch-(\d+)-(\d+)-(\d+)$/))) {
+      const [n, a, b] = m.slice(1).map(Number);
+      if (n === curWeek().number && pairsOf(n).some((p) => p.includes(a) && p.includes(b))) {
+        S.watch = S.team !== null && (a === S.team || b === S.team) ? null : { week: n, a, b };   // your own game is just your game
+        go("game");
+      } else { S.week = weekOf(n); go("scores"); }
+      return true;
+    }
+    if ((m = h.match(/^scores-(\d+)$/))) { S.week = weekOf(+m[1]); go("scores"); return true; }
+    if ((m = h.match(/^recap-(\d+)-(\d+)$/))) {
+      const wk = +m[1], t = +m[2];
+      S.week = weekOf(wk);
+      go("scores");
+      if (!recapOf(wk, t)) return true;
+      openRecap(wk, t);
+      return "show";
+    }
+    if ((m = h.match(/^trade-(.+)$/))) {
+      const tr = tradeById(m[1]);
+      if (!tr) return false;
+      S.week = weekOf(tr.week);
+      go("scores");
+      openTrade(tr.id);
+      return "show";
+    }
+    if (h.startsWith("deal-")) return TEAM.openLink(h) ? "show" : false;     // a trade idea: who gets whom, and what it does
+    if ((m = h.match(/^friend-([A-Za-z]{8})$/))) {    // a friend's code: ready to send them a request
+      S.addCode = m[1].toUpperCase();
+      if (API && !S.acct && !store.get("session", null)) { S.auth = { mode: "up" }; openAcct(); return "acct"; }
+      go("locker");
+      setTimeout(() => { const f = $("#locker-friends"); if (f) f.scrollIntoView({ block: "start" }); }, 600);
+      return true;
+    }
+    if (h === "join") {
+      if (API && !S.acct && !store.get("session", null)) { S.auth = { mode: "up" }; openAcct(); return "acct"; }
+      go("locker");
+      return true;
+    }
+    if (TAB_ORDER.includes(h)) { go(h); return true; }
+    return false;
+  }
+
   // ------------------------------------------------------------------------------------------ the menu
   const standalone = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
   const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1967,7 +3012,7 @@
     const a = S.acct;
     const you = a ? '<div class="m-h"><span>You</span></div><button class="m-team m-you" type="button" data-act="account">' + (a.team !== null ? face(a.team) : "") +
       "<span><b>" + esc(a.tag) + "</b><small>" + (a.linked ? "Level " + a.level + " · " + esc(a.title) + (a.team !== null ? " · " + esc(name(a.team)) : "") :
-        esc(a.user) + " · connect your ESPN team") + "</small></span></button>" : "";
+        a.ext ? esc(a.ext.name + " · " + a.ext.lname) : esc(a.user) + " · connect your ESPN team") + "</small></span></button>" : "";
     const join = API && !a ? '<div class="m-signin"><p>' + (mode === "pick" ? "Sign in or create your account: a level, coins and an outfit everyone sees, kept from season to season."
       : "Sign in or create your account: your level, coins and outfit, kept from season to season.") +
       '</p><button class="m-btn m-btn-hi" type="button" data-act="signin">Sign in</button></div>' : "";
@@ -1975,6 +3020,8 @@
       (mode === "pick" ? "<p>" + (API ? "Or just follow a team (or none) to look around:" : "Pick your team: the Game tab plays your matchup and your team is marked everywhere. You can change it here any time.") + "</p>" : "") +
       (a ? "" : '<div class="m-h"><span>' + (API ? "Follow a team" : "Your team") + '</span></div><div class="m-teams">' + teams +
       '<button class="m-team" type="button" data-team="none" aria-pressed="' + (S.team === null && S.watching) + '"><span>No team: just watching</span></button></div>') +
+      (mode === "pick" ? "" : '<div class="m-h"><span>Invite friends</span></div><p class="m-small">Send the league a card and a link: it opens right here, ready to make an account.</p>' +
+        shareRow("invite", "Invite friends")) +
       '<div class="m-h"><span>Theme</span></div><div class="m-seg" role="group" aria-label="Theme">' +
       [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([k, t]) => '<button type="button" data-theme="' + k + '" aria-pressed="' + (theme === k) + '">' + t + "</button>").join("") + "</div>" +
       soundMenu() +
@@ -1997,6 +3044,7 @@
     if (SND) SND.preview(null);                  // a sound test's tune stops with the menu
     sfx("close");
     sheet.hidden = true;
+    unlock();                                      // (sharing from the menu locks the page while the menu's still under it)
     $("#menu-btn").focus();
   }
 
@@ -2017,7 +3065,9 @@
   }
 
   // ------------------------------------------------------------------------------------------ tabs and the top bar
-  const RENDER = { game: renderGame, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop, locker: renderLocker };
+  const TEAM = window.TCTeam({ S, P, API, $, esc, store, sfx, toast, name, face, glyph, fmt1, signed, pct, title, ordinal, app, espn, espnInfo, leagueTz, today, curWeek,
+                               weekState, oppOf, projOf, pWin, shortNames, api, openMenu, shareBtn, tradeRow, unlock, welcome, show });
+  const RENDER = { game: renderGame, team: TEAM.render, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop, locker: renderLocker };
   const TAB_ORDER = Object.keys(RENDER);
 
   function heatSound() {                         // your player's weather, out loud
@@ -2075,8 +3125,10 @@
   }
 
   let busy = false;
-  async function tick(force) {                   // every 40 seconds: new points while games are on
-    if (busy || !S.snap || (document.hidden && !force)) return;
+  async function tick(force, woke) {             // every 40 seconds, and on coming back to the app: new points while games are on
+    if (!S.snap || (document.hidden && !force)) return;
+    TEAM.tick(force, woke);
+    if (busy) return;
     busy = true;
     try {
       if (Date.now() - S.snapAt > 30 * MIN) {
@@ -2089,6 +3141,7 @@
       if (live && (force || S.air || !S.scores[w.number] || now - S.scores[w.number].at > 10 * MIN)) {
         try { await refreshScores(w.number, force); S.offline = false; } catch (e) { S.offline = !navigator.onLine; }
         for (const t of ["scores", "heat"]) { if (S.tab === t) RENDER[t](); else S.dirty[t] = true; }
+        if (S.match && S.match.state === "live" && S.match.view !== "season") loadMatch(true);
       }
       if (S.tab === "game" && live) { const g = gameMatchup(); if (g.a !== null && g.b !== null && $("#court-slot")) await loadCourt(g); }
     } finally {
@@ -2112,7 +3165,7 @@
   function wire() {
     document.addEventListener("click", (e) => {
       const t = e.target.closest("button, a, [data-close]");      // [data-close]: the dimmed area around the menu
-      if (!t) return;
+      if (!t || TEAM.tap(t)) return;               // (the Team tab's own buttons: team.js)
       if (t.classList.contains("m-tab")) { show(t.dataset.tab, true); return; }
       if (t.id === "menu-btn") { openMenu(); return; }
       if (t.id === "sync") { sfx("tap"); sync(); return; }
@@ -2152,6 +3205,10 @@
         applyTheme();
         return;
       }
+      if (t.dataset.share) { sfx("tap"); openShare(t.dataset.share); return; }
+      if (t.dataset.friend) { openFriend(t.dataset.friend); return; }
+      if (t.dataset.fyes || t.dataset.fno) { answerFriend(t.dataset.fyes || t.dataset.fno, !!t.dataset.fyes); return; }
+      if (t.dataset.xteam && S.login) { sfx("tap"); linkStart(+t.dataset.xteam, S.login.league); return; }
       if (t.dataset.week) { sfx("tick", { up: +t.dataset.week > (S.week || curWeek().number) }); S.week = +t.dataset.week; renderScores(); return; }
       if (t.dataset.cat) { sfx("tick"); S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
       if (t.dataset.item) { tapItem(t.dataset.item); return; }
@@ -2166,12 +3223,15 @@
       if (t.dataset.dxslot) { dxSlot(+t.dataset.dxslot, false); return; }
       if (t.dataset.dxclear) { dxSlot(+t.dataset.dxclear, true); return; }
       if (t.dataset.fit) { wearFit(+t.dataset.fit); return; }
-      if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); openRecap(wk, tm); return; }
+      if (t.dataset.match) { openMatch(t.dataset.match); return; }
+      if (t.dataset.mview && S.match) { sfx("tick"); Object.assign(S.match, { view: t.dataset.mview, err: "" }); paintMatch(); loadMatch(); return; }
+      if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); closeMatch(true); openRecap(wk, tm); return; }
       if (t.dataset.trade) { openTrade(t.dataset.trade); return; }
       if (t.dataset.replay) { replayTrade(t); return; }
       if (t.dataset.table) { sfx("tap"); S.table = t.dataset.table; renderTable(); return; }
       if (t.dataset.watch) {
         const [a, b] = t.dataset.watch.split(",").map(Number);
+        closeMatch(true);
         sfx("whistle");
         S.watch = a === S.team || b === S.team ? null : { week: curWeek().number, a, b };
         S.dirty.game = true;
@@ -2190,7 +3250,25 @@
         if (S.tab !== "locker") show("locker", true);
         openDress(act);
       }
-      else if (act === "to-dress") { closeShow(); closeAcct(); show("locker", true); openDress("dress", t.dataset.cat); }
+      else if (act === "share-close") closeShare();
+      else if (act === "friends-load") { S.friendsErr = ""; paintFriends(); loadFriends(true); }
+      else if (act === "match-close") closeMatch();
+      else if (act === "match-again" && S.match) { sfx("tap"); S.match.err = ""; paintMatch(); loadMatch(true); }
+      else if (act === "friend-close") closeFriend();
+      else if (act === "friend-remove") removeFriend();
+      else if (act === "fwatch") {                 // a friend here: their game on the court
+        closeFriend();
+        const fa = +t.dataset.a, fb = +t.dataset.b;
+        S.watch = S.team !== null && (fa === S.team || fb === S.team) ? null : { week: curWeek().number, a: fa, b: fb };   // against you: your game
+        S.dirty.game = true;
+        show("game", true);
+      }
+      else if (act === "login-other") { S.login = { step: "other" }; renderAcct(); sfx("tap"); const i = $("#xl-in"); if (i) i.focus(); }
+      else if (act === "share-native") shareNative();
+      else if (act === "share-copy") copyShare();
+      else if (act === "share-pic") copyPicture();
+      else if (act === "share-save") saveShare();
+      else if (act === "to-dress") { closeShow(); closeAcct(); show("locker", true); openDress("dress", t.dataset.part); }   // (not data-cat: that's the Shop's shelves)
       else if (act === "dress-done") closeDress();
       else if (act === "dress-ready") dxReady();
       else if (act === "dress-undo") dxUndo();
@@ -2231,22 +3309,52 @@
       else if (act === "no-tip") { store.set("noInstallTip", true); const b = t.closest(".m-banner"); if (b) b.remove(); }
       else if (act === "install" && S.install) { S.install.prompt(); S.install = null; }
     });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeShow() && !closeDress() && !closeAcct()) closeMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTop(); });
+    backButton();
+    window.addEventListener("hashchange", () => { if (S.snap) route(); });       // a shared link tapped while the app is open
+    document.addEventListener("input", (e) => TEAM.typed(e.target));
+    document.addEventListener("change", (e) => TEAM.picked(e.target));
     document.addEventListener("submit", (e) => {
+      if (TEAM.submit(e.target.dataset.form)) e.preventDefault();
       if (e.target.dataset.form === "tag") { e.preventDefault(); saveTag(); }
       if (e.target.dataset.form === "code") { e.preventDefault(); linkWithCode(); }
       if (e.target.dataset.form === "signin") { e.preventDefault(); doSignin(); }
       if (e.target.dataset.form === "signup") { e.preventDefault(); doSignup(); }
       if (e.target.dataset.form === "reset1") { e.preventDefault(); doReset(1); }
       if (e.target.dataset.form === "reset2") { e.preventDefault(); doReset(2); }
+      if (e.target.dataset.form === "friend") { e.preventDefault(); addFriend(); }
+      if (e.target.dataset.form === "xleague") { e.preventDefault(); findLeague(); }
     });
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(false, true); });
     window.addEventListener("online", () => { S.offline = false; tick(true); });
     window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.install = e; });
     if (window.matchMedia) {
       const mq = matchMedia("(prefers-color-scheme: dark)");
       if (mq.addEventListener) mq.addEventListener("change", applyTheme);
     }
+  }
+
+  const closeTop = () => closeShare() || TEAM.back() || closeFriend() || closeMatch() || closeShow() || closeDress() || closeAcct() || closeMenu();
+
+  /* The phone's Back button, or a swipe back, closes what's on top instead of leaving the app. While something covers the
+     page the history holds one extra step for Back to use up; closing it any other way takes that step out again. */
+  function backButton() {
+    const covered = () => COVERS.some((x) => !$(x).hidden);
+    let step = false, ours = 0;                  // ours: steps back the app took itself, not the person
+    const keep = () => {
+      if (covered() === step) return;
+      if (step) { step = false; ours++; history.back(); return; }
+      try { history.pushState({ over: 1 }, ""); step = true; } catch (e) { /* too many in a row for Safari: Back leaves, this once */ }
+    };
+    try { history.scrollRestoration = "manual"; } catch (e) { /* fine */ }
+    const watch = new MutationObserver(keep);
+    COVERS.forEach((x) => watch.observe($(x), { attributes: true, attributeFilter: ["hidden"] }));
+    window.addEventListener("popstate", () => {
+      if (ours) { ours--; return; }
+      const pressed = step && !location.hash;    // (a hash is a link being followed: route() sees to it)
+      step = false;
+      if (pressed) { closeTop(); keep(); }
+    });
   }
 
   function worker() {
@@ -2275,7 +3383,11 @@
     paintSub();
     show("game");
     paintBadge();
-    if (S.team === null && !S.watching && !store.get("session", null)) openMenu("pick");
+    const routed = route();                      // a shared link: the game, the scores, a recap, a trade, signing up…
+    if (S.team === null && !S.watching && !store.get("session", null)) {
+      if (routed === "show") S.afterShow = () => openMenu("pick");             // after the recap or trade they came for
+      else if (routed !== "acct") openMenu("pick");
+    }
     refreshAccount();
     tick(true);
     setInterval(tick, P.POLL_S * 1000);

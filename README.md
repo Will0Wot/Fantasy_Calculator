@@ -78,19 +78,41 @@ Details and rules for changing it: `docs/design.md`.
 on the pixel court (live while NBA games are on), every matchup's score and win chance, the standings and the
 season forecast, and the Heat check. Pick your team once; the app remembers it.
 
+- **Your team** (the Team tab): what you'd do in ESPN's app, live from ESPN.
+  - **Roster:** any team's, with the lineup of any day this week. When someone in your lineup is out or has no game
+    and a player on your bench has one, it says who to start and who to sit, in as few changes as possible, and opens
+    ESPN on that day. "Check the week" looks at every day still to come.
+  - **Players:** everyone in ESPN's pool, by name, position, average (season, last 7, 15 or 30 days), most rostered or
+    trending, with free agents and waivers told apart and a watch list of your own. Each player has a page: averages,
+    the last ten games and the games left this week.
+  - **Adds, waiver claims and drops:** pick who goes, and see what it changes this week (points and your win chance)
+    and whether your league's rules allow it: pickups left, roster size, centers, your place in the waiver line.
+  - **Trades:** tap players on both rosters, see what the deal does to each, and send the offer to the other team in
+    the app. They accept, decline or counter it. The same screen has the trades under review (with ESPN's page to vote,
+    or for the commissioner to rule), the trade block and the season's trades. Any trade can be shared as a card too.
+  - **Moves:** the waiver order, everyone's pickups this week, and the last week's adds, claims and drops.
+  - **The last tap is on ESPN.** ESPN lets no other app make a move, so the app opens ESPN's own page for it, with the
+    player already picked, and says what's left to tap (ESPN may ask you to sign in first). This app never asks for your
+    ESPN login. When the move is made, the app sees it by itself. There are no notifications: a trade offer shows when
+    the app is opened.
+- **Head to head.** Tap any matchup on the Scores tab to see both teams' players side by side, read live from ESPN, with the
+  better of each pair marked. A week that's on has three views: every player's points this week, best against best
+  (including anyone dropped or traded since, so they add up to the score); today's lineups by position, with tip-off
+  times and who's on the bench or injured; and season averages with the games each has left. A finished week shows who
+  scored what, a coming one compares the season averages.
 - **Weekly recaps.** Every team gets one for every finished week: the final score, the win or loss, its five best
   players (points, games and stat line), the coins it earned and its trades. Your newest recap waits on the Game
   tab; any team's is a tap away on the Scores tab ("Recap ►").
 - **Trades** play out at center court: the two players throw their cards across and the cards cross mid-court.
   A trade of yours shows on the Game tab until you've watched it; every week's trades are on the Scores tab.
-- **The Shop** (fifth tab). Every finished week pays coins: 20 for playing it (10 when it's a second loss in a
+- **The Shop** (sixth tab). Every finished week pays coins: 20 for playing it (10 when it's a second loss in a
   row or more, so less but never nothing, and never taken away), 80 for a win, 40 for a tie, 25 more for two wins
   in a row, 50 more for three or more, 25 for the week's top score and 25 for an upset win (under 45% to win
   before the week). Coins buy your pixel player's look: jerseys (some shimmer), shoes, Shop hairstyles and dyes,
   Shop skins (a ghost, a robot, a golden statue…), shades, a headband, a chain, sweatbands and a glow. What you
   buy shows on your player all over the app (on the court: skin, hair, its colour, shades and beard). Coins are
   the same for everyone.
-- **The Locker** (sixth tab) is your profile: a pixel locker room in your team's colours. The mirror opens
+- **The Locker** (seventh tab) is your profile: a pixel locker room in your team's colours. The mirror opens
   **Dress up**, your locker keeps six saved outfits ("fits", one tap to wear), and the trophy shelf fills up with
   achievements. Who your player is costs nothing: 10 skin tones, 13 hairstyles, 8 natural hair colours, a beard
   (stubble, goatee, full beard or chops) and a number from 0 to 99. Dress up works like a doll maker: pick a part
@@ -111,6 +133,23 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
   level (rare at 3, epic at 5, legendary at 8, mythic at 12). Hats, face pieces, capes and wings, pets, skins,
   patterned and animated jerseys, rocket boots and particle auras join the jerseys and shoes. **Drops** are
   collab sets from invented partners (Moon Base 9, Pixel Pizza Co., Koi Garden, Dino Park, Tape Deck Records).
+- **Friends**, even from other leagues: every account has a friend code (8 letters, also sent as a link from the
+  Locker). Add a friend's code and they accept; then the Locker lists your friends with how their week is going
+  ("Leading 612–580 vs …"), and each friend's page shows their player, level, team, record, rank, this week's matchup
+  and roster, read live from ESPN. Someone who plays in another public ESPN basketball league makes an account and
+  connects their own team by pasting its ESPN link (proved the same way, with the abbreviation code); they follow
+  their friends here, and this league as a spectator. For a friend in this league, **Watch their game** opens their
+  matchup on the court.
+- **Sharing**, like a sports app's share button: your score (Game tab), the week's scoreboard (Scores), the standings or
+  the forecast (Table), any recap or trade, your player (Locker), a level up, and an invite (Menu > Invite friends) each
+  become a square picture card in the app's pixel style, with a caption that invites people in ("make fantasy more
+  fun") and a link that opens the app at the same thing: a recap link plays that recap, a game link opens that game,
+  an invite link opens account creation. On a phone, **Share…** opens the phone's own share menu with the picture
+  (Messages, WhatsApp, Instagram, Snapchat…). **Copy picture** puts the card itself on the clipboard (paste it into
+  Discord or any chat), **Copy link** the caption and link, and X, Facebook, WhatsApp, Reddit and email buttons work
+  anywhere; the picture can also be saved. For anyone connected to a team, the link is the card's own short link,
+  so pasting it in Discord, Messages, WhatsApp, X or Facebook shows the card; other links unfurl into the league's
+  name over its players.
 - **Sound**, like a 90s arcade basketball game: the dribble, the swish, the clank off the rim, slam dunks, the
   crowd, the referee's whistle and the final buzzer on the court; coins, the register and the trade and recap
   jingles everywhere else. Two tunes of the app's own ("Tip-off" and, in the Shop, "Pro shop") are off until

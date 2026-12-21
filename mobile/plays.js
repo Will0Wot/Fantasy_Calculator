@@ -101,6 +101,92 @@
     return out;
   }
 
+  // ------------------------------------------------------------------------------------------ both teams' players
+  const NBA = ["", "ATL", "BOS", "NO", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU", "IND", "LAC", "LAL", "MIA", "MIL", "MIN", "BKN",
+               "NY", "ORL", "PHI", "PHX", "POR", "SAC", "SA", "OKC", "UTAH", "WSH", "TOR", "MEM", "CHA"];   // by ESPN's team id
+  const POSITIONS = ["", "PG", "SG", "SF", "PF", "C"];
+  const HURT = { OUT: "OUT", DAY_TO_DAY: "DTD", QUESTIONABLE: "Q", DOUBTFUL: "D", SUSPENSION: "SUSP", INJURY_RESERVE: "IR" };
+  const SLOTS = [[0, "PG"], [1, "SG"], [2, "SF"], [3, "PF"], [4, "C"], [5, "G"], [6, "F"], [7, "SG/SF"], [8, "G/F"], [9, "PF/C"],
+                 [10, "F/C"], [11, "UTIL"]];        // the lineup, in ESPN's order
+  const BE = 12, IR = 13, GP = "42";                // (GP: ESPN's stat for games played)
+
+  function playerOf(e) {                            // a roster entry's player
+    const pl = (e.playerPoolEntry || {}).player || {};
+    return { id: parseInt(pl.id || e.playerId || 0, 10) || 0, name: pl.fullName || "?", pro: pl.proTeamId || 0, nba: NBA[pl.proTeamId] || "",
+             pos: POSITIONS[pl.defaultPositionId] || "", hurt: HURT[pl.injuryStatus] || "" };
+  }
+
+  /* A matchup's two teams (views mMatchupScore and mScoreboard, for one scoring period): { team id: { total, players } }.
+     slot: the player's place in that day's lineup (null: scored for the team this week, but isn't on it any more); day: points
+     that day (null: no box score); week: points that counted for the team this week (null: no game of theirs has counted). */
+  function parseMatchup(raw, sp) {
+    const out = {};
+    for (const m of (raw && raw.schedule) || []) {
+      for (const side of ["home", "away"]) {
+        const t = m[side];
+        if (!t) continue;
+        const by = new Map();
+        const get = (e) => {
+          const p = playerOf(e);
+          if (!by.has(p.id)) by.set(p.id, { ...p, slot: null, day: null, week: null });
+          return by.get(p.id);
+        };
+        for (const e of (t.rosterForCurrentScoringPeriod || {}).entries || []) {
+          const ppe = e.playerPoolEntry || {}, p = get(e);
+          const st = ((ppe.player || {}).stats || []).find((x) => x.scoringPeriodId === sp && x.statSourceId === 0);
+          p.slot = e.lineupSlotId;
+          if (st) p.day = +("appliedTotal" in st ? st.appliedTotal : ppe.appliedStatTotal) || 0;
+        }
+        for (const e of (t.rosterForMatchupPeriod || {}).entries || []) get(e).week = +(e.playerPoolEntry || {}).appliedStatTotal || 0;
+        const live = t.totalPointsLive;
+        out[parseInt(t.teamId, 10)] = { total: +(live === undefined || live === null ? t.totalPoints : live) || 0, players: [...by.values()] };
+      }
+    }
+    return out;
+  }
+
+  // Rosters as they are now (view mRoster), each player with their fantasy points a game this season (avg; null before a first game).
+  function parseRosters(raw, season) {
+    const out = {}, id = "00" + season;             // ESPN's name for the season so far
+    for (const t of (raw && raw.teams) || []) {
+      const es = (t.roster || {}).entries;
+      if (!es) continue;
+      out[parseInt(t.id, 10)] = { players: es.map((e) => {
+        const st = (((e.playerPoolEntry || {}).player || {}).stats || []).find((x) => x.id === id);
+        return { ...playerOf(e), slot: e.lineupSlotId, avg: st && +(st.stats || {})[GP] > 0 ? +st.appliedAverage || 0 : null };
+      }) };
+    }
+    return out;
+  }
+
+  /* Two teams' players face to face: [{ key, rows: [[label, a, b], ...] }], where a or b is null when a side has nobody there.
+     "today": that day's lineups slot by slot (key start, bench, ir). "week", "season": best against best (key all), by the week's
+     points or the season's average; whoever has none comes last, those on injured reserve at the very end. */
+  function faceoff(view, a, b) {
+    const num = (v) => (v === null || v === undefined ? -1e6 : v);
+    const pair = (x, y, label) => Array.from({ length: Math.max(x.length, y.length) }, (_, i) => [label(i), x[i] || null, y[i] || null]);
+    const by = (k) => (p, q) => num(q[k]) - num(p[k]) || (p.slot === IR) - (q.slot === IR) || p.name.localeCompare(q.name);
+    if (view !== "today") {
+      const k = view === "week" ? "week" : "avg";
+      return [{ key: "all", rows: pair(a.slice().sort(by(k)), b.slice().sort(by(k)), (i) => String(i + 1)) }];
+    }
+    const at = (ps, slot) => ps.filter((p) => p.slot === slot).sort(by("day"));
+    const start = [];
+    for (const [slot, name] of SLOTS) start.push(...pair(at(a, slot), at(b, slot), () => name));
+    return [{ key: "start", rows: start }, { key: "bench", rows: pair(at(a, BE), at(b, BE), () => "BE") },
+            { key: "ir", rows: pair(at(a, IR), at(b, IR), () => "IR") }].filter((g) => g.rows.length);
+  }
+
+  // An NBA team's game among one day's ([tip, home, away, id], ...), or null.
+  const gameOf = (games, pro) => (games || []).find((g) => pro && (g[1] === pro || g[2] === pro)) || null;
+
+  /* An NBA team's games on these days (tips: { scoring period: that day's games }) that haven't tipped off by `now` (0: all of
+     them); null when the tip-off times don't reach these days. */
+  function gamesLeft(tips, sps, pro, now) {
+    if (!sps.some((sp) => tips[String(sp)])) return null;
+    return sum(sps, (sp) => { const g = gameOf(tips[String(sp)], pro); return g && g[0] > now ? 1 : 0; });
+  }
+
   // ------------------------------------------------------------------------------------------ tip-offs
   // games: [[tip, home NBA team id, away NBA team id, game id], ...] for one day; teams: a Set of NBA team ids.
   const tipsOf = (games, teams) => games.filter((g) => !teams || teams.has(g[1]) || teams.has(g[2]))
@@ -294,7 +380,7 @@
     return { status, plays, score, dayNow, labels, source };
   }
 
-  return { POLL_S, STATS, MAX_REPLAY, GROUPED, CORRECTION, DAY_TOTAL, addDays, daysBetween, spOf, dayLabel, today,
-           parseDay, parseScores, onAir, stillToCome, tonightLine, clock, tipTable, short, lineOf, kindOf, play,
+  return { POLL_S, STATS, MAX_REPLAY, GROUPED, CORRECTION, DAY_TOTAL, NBA, POSITIONS, HURT, SLOTS, BE, IR, GP, addDays, daysBetween, spOf, dayLabel, today,
+           parseDay, parseScores, parseMatchup, parseRosters, faceoff, gameOf, gamesLeft, onAir, stillToCome, tonightLine, clock, tipTable, short, lineOf, kindOf, play,
            order, group, fold, settle, newTonight, tonightPlays, weekFeed };
 });

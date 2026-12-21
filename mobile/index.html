@@ -5,12 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="__NIGHT__">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Your fantasy basketball league on your phone: this week's game played out live, every score, the standings, who's on fire, weekly recaps and a shop for your player.">
+<meta name="description" content="Your fantasy basketball league on your phone: this week's game played out live, your roster, pickups and trades, every score, the standings, who's on fire, weekly recaps and a shop for your player.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="__SHORT__">
 <title>__NAME__</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="__NAME__">
+<meta property="og:title" content="__NAME__: our fantasy league, played as a pixel basketball game">
+<meta property="og:description" content="Live scores, win odds, weekly recaps, trades and a pixel player you dress up. Join us and make fantasy more fun.">
+<meta property="og:url" content="__APP_URL__">
+<meta property="og:image" content="__APP_URL__og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="__NAME__ in pixel letters over the league's players standing on a basketball court">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -41,6 +51,7 @@
 
   <main class="m-view" id="view">
     <section class="m-panel" id="panel-game" role="tabpanel" aria-labelledby="tab-game"></section>
+    <section class="m-panel" id="panel-team" role="tabpanel" aria-labelledby="tab-team" hidden></section>
     <section class="m-panel" id="panel-scores" role="tabpanel" aria-labelledby="tab-scores" hidden></section>
     <section class="m-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden></section>
     <section class="m-panel" id="panel-heat" role="tabpanel" aria-labelledby="tab-heat" hidden></section>
@@ -54,11 +65,12 @@
 
   <nav class="m-tabs" role="tablist" aria-label="Sections">
     <button class="m-tab" type="button" role="tab" id="tab-game" data-tab="game" aria-controls="panel-game" aria-selected="true">__GLYPH_GAME__<span>Game</span></button>
+    <button class="m-tab" type="button" role="tab" id="tab-team" data-tab="team" aria-controls="panel-team" aria-selected="false">__GLYPH_TEAM__<span>Team</span><i class="m-dot" aria-hidden="true"></i></button>
     <button class="m-tab" type="button" role="tab" id="tab-scores" data-tab="scores" aria-controls="panel-scores" aria-selected="false">__GLYPH_SCORES__<span>Scores</span></button>
     <button class="m-tab" type="button" role="tab" id="tab-table" data-tab="table" aria-controls="panel-table" aria-selected="false">__GLYPH_TABLE__<span>Table</span></button>
     <button class="m-tab" type="button" role="tab" id="tab-heat" data-tab="heat" aria-controls="panel-heat" aria-selected="false">__GLYPH_HEAT__<span>Heat</span></button>
     <button class="m-tab" type="button" role="tab" id="tab-shop" data-tab="shop" aria-controls="panel-shop" aria-selected="false">__GLYPH_SHOP__<span>Shop</span><i class="m-dot" aria-hidden="true"></i></button>
-    <button class="m-tab" type="button" role="tab" id="tab-locker" data-tab="locker" aria-controls="panel-locker" aria-selected="false">__GLYPH_LOCKER__<span>Locker</span></button>
+    <button class="m-tab" type="button" role="tab" id="tab-locker" data-tab="locker" aria-controls="panel-locker" aria-selected="false">__GLYPH_LOCKER__<span>Locker</span><i class="m-dot" aria-hidden="true"></i></button>
   </nav>
 </div>
 
@@ -94,6 +106,47 @@
   </div>
 </div>
 
+<div class="m-show m-friend" id="friend" role="dialog" aria-modal="true" aria-labelledby="friend-title" hidden>
+  <div class="m-show-card" tabindex="-1">
+    <div class="m-show-head">
+      <h2 id="friend-title">Friend</h2>
+      <button type="button" class="m-chip" data-act="friend-close">Close</button>
+    </div>
+    <div id="friend-body"></div>
+  </div>
+</div>
+
+<div class="m-show m-match" id="match" role="dialog" aria-modal="true" aria-labelledby="match-title" hidden>
+  <div class="m-show-card" tabindex="-1">
+    <div class="m-show-head">
+      <h2 id="match-title">Head to head</h2>
+      <button type="button" class="m-chip" data-act="match-close">Close</button>
+    </div>
+    <div id="match-body"></div>
+  </div>
+</div>
+
+<div class="m-show m-play" id="play" role="dialog" aria-modal="true" aria-labelledby="play-title" hidden>
+  <div class="m-show-card" tabindex="-1">
+    <div class="m-show-head">
+      <button type="button" class="m-chip" id="play-back" data-tact="back" aria-label="Back" hidden>◄</button>
+      <h2 id="play-title">Player</h2>
+      <button type="button" class="m-chip" data-tact="close">Close</button>
+    </div>
+    <div id="play-body"></div>
+  </div>
+</div>
+
+<div class="m-show m-share" id="share" role="dialog" aria-modal="true" aria-labelledby="share-title" hidden>
+  <div class="m-show-card" tabindex="-1">
+    <div class="m-show-head">
+      <h2 id="share-title">Share</h2>
+      <button type="button" class="m-chip" data-act="share-close">Close</button>
+    </div>
+    <div id="share-body"></div>
+  </div>
+</div>
+
 <div class="m-dx" id="dress" role="dialog" aria-modal="true" aria-labelledby="dress-title" hidden>
   <div class="m-dx-card" id="dress-card" tabindex="-1"></div>
 </div>
@@ -102,8 +155,10 @@
 
 <noscript><p class="m-noscript">This app needs JavaScript. The full site works without it: fun-fantasy-trades.streamlit.app</p></noscript>
 <script src="plays.js?v=__V__" defer></script>
+<script src="moves.js?v=__V__" defer></script>
 <script src="sound.js?v=__V__" defer></script>
 <script src="court.js?v=__V__" defer></script>
+<script src="team.js?v=__V__" defer></script>
 <script src="app.js?v=__V__" defer></script>
 </body>
 </html>

@@ -168,9 +168,50 @@ from the website's own pieces, so the two can't drift apart: the stylesheet is `
 same seeds (the snapshot's `app` section).
 
 - **Layout.** A scoreboard-black top bar (always dark, so the status bar's white text reads on it) with the
-  league, the week and the day; six tabs at the bottom (Game, Scores, Table, Heat, Shop, Locker), each a 9×9 pixel
-  picture that crackles with the same electric animation as the website's tabs when tapped. Both bars pad
-  themselves with the screen's safe areas (the notch, the home bar). One column on a phone, two from 700px.
+  league, the week and the day; seven tabs at the bottom (Game, Team, Scores, Table, Heat, Shop, Locker), each a 9×9
+  pixel picture that crackles with the same electric animation as the website's tabs when tapped. On a phone each tab is
+  as wide as its word, with the rest shared out. Both bars pad themselves with the screen's safe areas (the notch, the
+  home bar). One column on a phone, two from 700px.
+- **Back** (`backButton`, `closeTop`). Whatever covers the page (`COVERS`) closes from the top, a step at a time, on the
+  phone's Back button or a swipe back, as on Escape. While something is open the browser's history holds one extra step
+  for Back to use up; closing it another way takes that step out again, so with nothing open Back leaves as usual.
+- **The Team tab** (`mobile/team.js`, `window.TCTeam`; its rules `mobile/moves.js`, `window.TCMoves`) does what an owner
+  does in ESPN's app. `app.js` hands it its helpers and passes on taps, typing and the timer; everything it draws goes
+  through `put()`, which only touches a part of the page that changed.
+  - **It only reads.** ESPN's public league data answers without a login; making a move needs the owner's ESPN session,
+    which no other site gets. So each move ends on ESPN's own page (`links`): `rosterfix` with the player picked for an add
+    or a claim, `team/trade` with the other side's players ticked, `team` for a day's lineup, a drop or an offer to accept,
+    `tradereview` to vote or, for the commissioner, to rule. The app holds no ESPN password or cookie.
+  - **What it asks for** (`ask`), and how long an answer is kept: the league's rules, waiver order and trades under review
+    in one light request (a minute), a team's roster on a day (two minutes; a coming day's request returns the lineup
+    already set for it), 25 players a page, a player's last ten games, and a day of moves at a time. ESPN refuses a player
+    list with a limit and no sort, and one that asks for zero games.
+  - **The rules** come from the league's own settings (`parseRules`): pickups a week, roster and injured-reserve spots,
+    position limits, waiver type and time, the trade deadline, review time and votes. `addChecks` and `dealChecks` turn
+    them into the list under a move: a cross stops it, an exclamation mark warns.
+  - **What a move changes.** An add or a drop: each player's games left this week times the season average, and the win
+    chance moved by that many points (`shift`). A trade: both rosters' averages added up (`weigh`), an open spot counting
+    as a good free agent and one player too many costing the lowest average. Injured reserve isn't a spot a trade fills.
+  - **The lineup check** (`bestLineup`) picks who plays, best first, as long as everyone still fits; then, of all the ways
+    to seat them, the one with the fewest changes. Players whose game has started stay where they are.
+  - **Moves on their way.** Tapping through to ESPN leaves a note on this phone (`tc.doing.<season>.<team>`). On the way
+    back, and every so often after, `settle()` asks which team has the player now; when the move is made it says so and
+    clears the note. A claim waits for the waiver run, a trade for its review.
+  - **Offers** live on the accounts server (`/api/trades`, `/send`, `/answer`, `/cancel`), since ESPN shows proposals only
+    to the two teams. One document a team (`of:<league>:<season>:<team>`) that only its own account writes, so two teams
+    acting at once can't overwrite each other: `sent`, and `ans` for the offers it got. An offer is open, accepted,
+    declined, countered, cancelled, expired (after 7 days), gone (someone in it has changed teams) or done. The server
+    checks with ESPN that both sides still have the players when an offer is sent and whenever the list is read.
+    `/api/me` carries how many wait, which lights the dot on the tab and a card on the Game tab.
+  - **The trade block** keeps players on ESPN after they've left a team, so `onBlock` counts only those still there.
+- **Head to head** (app.js: a matchup, opened; plays.js: `parseMatchup`, `parseRosters`, `faceoff`) opens over the Scores
+  tab from any matchup's card. The card isn't one big button (Watch and Recap sit on it, and buttons can't nest): a clear
+  button covers it and the two chips sit above that. One ESPN request brings a matchup's lineups for a day and each
+  player's points for the week (the last day of a finished week, else today), so the players always add up to the score;
+  the season averages are a second one, made only when that view is opened. Answers are kept 30 seconds (averages 10
+  minutes, finished weeks for good), and an open sheet follows the live score. Rows pair the two sides by rank, except
+  today's lineups, which pair by ESPN's slots; the better number gets its side's colour under it. Only what changed is
+  drawn again.
 - **The Shop** dresses your team's player. The catalog (`tradecalc/shop.py`) is built into `app.js`; each item
   fills one slot (jersey, shoes, hair, hair colour, skin, shades, headband, chain, sweatbands, glow…). The
   jersey and shoes are the kit's colour variables, so a purchase recolours the same sprite; the gear the
@@ -181,7 +222,7 @@ same seeds (the snapshot's `app` section).
   beard (its jerseys stay in the two sides' colours). Without accounts, owned items and what's worn live in
   `localStorage` (`tc.shop.<season>.<team>`); coins come with the snapshot (`tradecalc/coins.py`), so nobody can
   grant themselves more. Buying takes two taps; the coins fly from the wallet to the item.
-- **The Locker** (the sixth tab) is the profile, laid out as an original pixel locker room in the team's
+- **The Locker** (the seventh tab) is the profile, laid out as an original pixel locker room in the team's
   colours (CSS shapes, no images): a mirror with bulbs (opens Dress up), lockers (yours carries your number and
   opens the saved outfits), a trophy shelf (one to three cups as achievements come in; scrolls to them), a bench
   and your player, who hops when tapped. Below: the ID card (level, gamer tag, title, XP), the six fit slots, the
@@ -247,6 +288,52 @@ same seeds (the snapshot's `app` section).
     body, pattern (`tc-l7`, only on the jersey's own cells), feet (`tc-lf`), hair (cut at a hat's brim), face,
     beard (`tc-lw`), shades, face piece (`tc-l9`), hat (`tc-l8`), chain, number, aura (`tc-lx`), pet (`tc-lp`).
   - The art is about 180 KB of CSS before compression, about 15 KB compressed.
+- **Friends** (`discord-bot/src/accounts.js`, app.js: friends) are accounts that agreed to see each other's teams.
+  - **Codes and requests:** each account gets a friend code (8 consonants, so it never spells a word) the first time
+    it asks; `/api/friends/add` sends a request (or, when the other side asked first, makes you friends),
+    `/answer` accepts or turns one down, `/remove` ends it. Friendships live apart from the accounts
+    (`fr:<league>:<uid>` = `{ code, list, inb, out }`, `fc:<league>:<code>` = uid), so a request never rewrites
+    anyone's account. `/api/me` carries `friendsIn`, which lights a dot on the Locker tab.
+  - **Other leagues:** an account that doesn't play here can connect a team from any public ESPN basketball
+    league: the app reads the league from a pasted ESPN link (`leagueId=`, `teamId=`), `/api/link/league` lists its
+    teams, and `/api/link/start` with `{ team, league }` and `/check` prove ownership with the abbreviation code, as
+    here. That account keeps `ext` (league, team, names) instead of `member`: no coins, levels or Shop, which come
+    from this league's snapshot. Its player is picked from its league and team ids (`seedLook`).
+  - **What friends see:** `/api/friends` returns each friend's card (tag, level, team and, for this league's
+    players, their outfit) with their record, rank and this week's game, and `/api/friends/team` a friend's (or
+    your own) full page with the roster. Both read ESPN's `mTeam`, `mRoster`, `mMatchupScore`, `mSettings` and
+    `mStatus` views for each league once a minute at most (`parseLeague`): live points, or category wins in a
+    category league, lineup slots (starting, bench, injured reserve), positions from eligible slots, ESPN's NBA team
+    ids and injury status.
+  - **Links:** `#friend-<code>` opens the Locker with the code ready to send, or account creation for a newcomer; the
+    Locker's "Send it" shares a card with the code (sharing, below).
+- **Sharing** turns a score, the week's scoreboard, the standings or forecast, a recap, a trade, your player, a level
+  up or an invite into a 1080 × 1080 picture card drawn on a canvas in the arcade's dark palette and the TC Pixel font
+  (`document.fonts.load` first), whatever the app's theme.
+  - **Players on a card** are not redrawn from data: the player's HTML goes into an off-screen host (`#px-host`, 20px
+    a pixel), and each layer's computed `box-shadow` is read back as pixels (`shadowsOf`: crisp shadows only, colour
+    first or last), so every outfit, body, pet and hat shows exactly as in the app. Hair under a hat is cut at its
+    `--brim`, as the CSS `clip-path` does.
+  - **The Share screen** (`#share`, over any show) has the card, the caption with its link, **Share…** (the Web
+    Share API, with the PNG when `navigator.canShare({files})` allows, else the caption and link), **Copy picture**
+    (a `ClipboardItem` with the PNG and the caption as text, so chat apps paste the picture and text fields the
+    words), **Copy link**, Save picture, and X, Facebook, WhatsApp, Reddit and email links. The card is drawn when
+    the screen opens, so a tap on Share… or Copy picture still counts as the user's own gesture.
+  - **Picture links:** a link only unfurls into a picture if the page behind it names one, so for an account
+    connected to a team the app posts the card to the accounts server (`POST /api/share`: a 1080 × 1080 PNG,
+    600 KB at most, 40 per address every 10 minutes) and gets back `/s/<id>`, a page whose Open Graph and Twitter
+    tags point at `/s/<id>.png` (Discord, Messages, WhatsApp, X and Facebook show the card) and which sends a person
+    on to the app at the same `#…` after three seconds. The id is the picture's SHA-256, so the same card gets the
+    same link; KV keeps it a year. Only connected accounts can post (no strangers parking pictures), the page is
+    plain HTML under a no-script Content-Security-Policy, and the `#…` is checked so a link can only lead into the
+    app.
+  - **Links open at the thing shared:** `#watch-9-1-6` (that game, if it's this week's; your own game stays yours),
+    `#scores-9`, `#recap-8-1`, `#trade-<id>`, `#table` or any tab, and `#join` (account creation for a newcomer, the
+    Locker for someone signed in). `route()` reads the hash at start and on `hashchange`, then clears it. A newcomer
+    who came for a recap or a trade sees it first and the welcome after.
+  - **Link previews:** Open Graph and Twitter tags point at `og-image.png` (1200 × 630, about 13 KB): the league's
+    name in TC Pixel over six of its players on the court, drawn by `mobile.og_image()` with the standard library.
+    Scrapers need absolute addresses, so the page carries `APP_URL`. The picture is left out of the offline cache.
 - **Sound** (`mobile/sound.js`, `window.TCSound`) is synthesized with Web Audio: pulse waves like an old
   console's sound chip (12.5%, 25%, 50%), a triangle bass and filtered hiss, so there are no recordings to
   download or license and every sound is original. Each effect schedules its own notes; the court reports its
@@ -271,6 +358,10 @@ same seeds (the snapshot's `app` section).
   replaces them all at once and the app offers "A new version is ready") and the last snapshot. ESPN's answers
   are never kept by the worker; the app keeps finished days' box scores in the phone's storage so a replay
   doesn't fetch them again.
+- **Trying it without ESPN.** `discord-bot/dev.mjs` runs the accounts server on this computer with a pretend ESPN
+  (`dev-espn.mjs`): invented players on this league's teams, waivers, reviews and all, that answers the app's requests
+  the way ESPN does, refusals included. `POST /dev/move` does what an owner would do on ESPN's site, so a claim or a trade can be
+  followed to its end without touching the real league.
 - **Paths are relative.** The app is served from `/Fantasy_Calculator/`, not the site's root.
 
 ## Rules that keep it working
