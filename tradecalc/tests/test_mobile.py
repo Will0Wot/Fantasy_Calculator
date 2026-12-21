@@ -2,6 +2,7 @@
 phone's play-by-play (mobile/plays.js) agreeing with playbyplay.py play by play on the same box scores."""
 import copy
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -45,13 +46,13 @@ def site(tmp_path_factory, snap_file):
 # ------------------------------------------------------------------------------------------ the site
 def test_build_writes_every_file_with_nothing_left_to_fill_in(site):
     out, sizes = site
-    assert set(sizes) == {"index.html", "app.css", "plays.js", "sound.js", "court.js", "app.js", "sw.js",
+    assert set(sizes) == {"index.html", "app.css", "plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js", "sw.js",
                           "manifest.webmanifest", "tc-pixel.ttf", "favicon.png", "apple-touch-icon.png", "icon-192.png",
-                          "icon-512.png", "snapshot.json"}
-    for name in ("index.html", "app.css", "app.js", "sound.js", "court.js", "sw.js"):
+                          "icon-512.png", "og-image.png", "snapshot.json"}
+    for name in ("index.html", "app.css", "app.js", "moves.js", "team.js", "sound.js", "court.js", "sw.js"):
         text = (out / name).read_text(encoding="utf-8")
         for mark in ("__V__", "__NAME__", "__SHORT__", "__NIGHT__", "__GLYPH_", "__ART__", "__SITE__", "__SPRITES__",
-                     "__VERSION__", "__SHELL__", "__SHOP__", "__API__", "ZIGZAG0", "ZIGZAG1"):
+                     "__VERSION__", "__SHELL__", "__SHOP__", "__API__", "__ESPN__", "__APP_URL__", "ZIGZAG0", "ZIGZAG1"):
             assert mark not in text, (name, mark)
     page = (out / "index.html").read_text(encoding="utf-8")
     assert "<title>Test League</title>" in page and 'rel="manifest"' in page and "apple-touch-icon.png" in page
@@ -75,14 +76,14 @@ def test_every_asset_is_versioned_and_kept_for_offline(site):
     page = (out / "index.html").read_text(encoding="utf-8")
     version = page.split('data-v="')[1].split('"')[0]
     assert len(version) == 10
-    for js in ("plays.js", "sound.js", "court.js", "app.js"):
+    for js in ("plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js"):
         assert f'src="{js}?v={version}"' in page
     assert f'href="app.css?v={version}"' in page
     worker = (out / "sw.js").read_text(encoding="utf-8")
     shell = json.loads(worker.split("const SHELL = ")[1].split(";\n")[0])
     assert f'"{version}"' in worker
-    assert {"./", "index.html", f"app.css?v={version}", f"app.js?v={version}", f"sound.js?v={version}", "tc-pixel.ttf",
-            "icon-192.png"} <= set(shell)
+    assert {"./", "index.html", f"app.css?v={version}", f"app.js?v={version}", f"sound.js?v={version}", f"moves.js?v={version}",
+            f"team.js?v={version}", "tc-pixel.ttf", "icon-192.png"} <= set(shell)
     assert "snapshot.json" not in shell                     # the day's numbers come from the network first
 
 
@@ -130,12 +131,12 @@ def test_the_site_has_the_shop_tab_and_the_recap_show(site):
 
     out, _ = site
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert page.count('role="tab"') == 6 and page.count('role="tabpanel"') == 6
+    assert page.count('role="tab"') == 7 and page.count('role="tabpanel"') == 7
     tab = page.split('id="tab-shop"')[1].split("</button>")[0]
     assert "m-glyph" in tab and "<span>Shop</span>" in tab and 'class="m-dot"' in tab
     assert 'id="show"' in page and 'data-act="skip-show"' in page and 'data-act="close-show"' in page
     css = (out / "app.css").read_text(encoding="utf-8")
-    assert "repeat(6, 1fr)" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
+    assert "repeat(7, minmax(0, 1fr))" in css and ".m-show" in css and ".m-tr-court" in css and "@keyframes m-coin" in css
     app = (out / "app.js").read_text(encoding="utf-8")
     assert "const SHOP = " + json.dumps(shop.catalog(), separators=(",", ":")) + ";" in app
 
@@ -151,17 +152,188 @@ def test_the_site_has_the_locker_and_dress_up(site):
     assert 'id="dress-card"' in dress
     app = (out / "app.js").read_text(encoding="utf-8")
     art = json.loads(app.split("const ART = ")[1].split(";\n")[0])
-    assert set(art["glyphs"]) == set(M.DRESS_GLYPHS)                     # every icon Dress up draws comes with the app
+    assert set(art["glyphs"]) == set(M.APP_GLYPHS)                       # every icon Dress up and sharing draw comes with the app
     css = (out / "app.css").read_text(encoding="utf-8")
     for rule in (".m-lr ", ".m-lr-mirror", ".m-cup", ".m-fits", ".m-dx-stage", ".m-dx-ped", ".m-dx-opt", ".m-dx-slots", ".m-dx-me.m-dx-pet"):
         assert rule in css, rule
 
 
 def test_the_dress_up_icons_are_whole():
-    assert set(M.DRESS_GLYPHS) <= set(M.GLYPHS) and len(set(M.DRESS_GLYPHS)) == len(M.DRESS_GLYPHS)
+    assert set(M.APP_GLYPHS) <= set(M.GLYPHS) and len(set(M.APP_GLYPHS)) == len(M.APP_GLYPHS)
     for name, rows in M.GLYPHS.items():
         assert len(rows) == 9 and {len(r) for r in rows} == {9} and set("".join(rows)) <= {"#", "."}, name
         assert "#" in "".join(rows), name
+
+
+def test_shared_links_unfurl_into_a_preview(site, snap_file):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    league = json.loads(snap_file.read_text(encoding="utf-8"))["league"]
+    meta = dict(re.findall(r'<meta (?:property|name)="((?:og|twitter):[a-z:_]+)" content="([^"]*)">', page))
+    assert meta["og:url"] == M.APP_URL and meta["og:image"] == M.APP_URL + "og-image.png" and M.APP_URL.startswith("https://")
+    assert meta["og:title"].startswith(league) and "fun" in meta["og:description"] and meta["twitter:card"] == "summary_large_image"
+    assert (meta["og:image:width"], meta["og:image:height"]) == ("1200", "630")
+    png = (out / "og-image.png").read_bytes()
+    assert png_size(png) == (M.OG_W, M.OG_H) == (1200, 630) and len(png) < 60_000
+    assert M.og_image(json.loads(snap_file.read_text(encoding="utf-8"))) == png          # the same snapshot, the same picture
+    assert "og-image.png" not in (out / "sw.js").read_text(encoding="utf-8")             # phones never need it offline
+
+
+def test_everything_worth_bragging_about_has_a_share_button(site):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    share = page.split('id="share"')[1].split("</div>\n</div>")[0]
+    assert 'role="dialog"' in share and 'aria-modal="true"' in share and 'aria-labelledby="share-title"' in share and " hidden" in share
+    assert 'data-act="share-close"' in share and 'id="share-body"' in share
+    app = (M.SRC / "app.js").read_text(encoding="utf-8")
+    for where in ('shareRow("score"', 'shareRow("week:"', 'shareRow("table:"', 'shareRow("recap:"', 'shareBtn("trade:"', 'data-share="player"',
+                  'shareBtn("level"', 'shareRow("invite"'):
+        assert where in app, where
+    for link in ("watch-", "scores-", "recap-", "trade-", '"join"'):                      # and a shared link opens at it
+        assert link in app.split("function route()")[1].split("\n  }\n")[0], link
+    for act in ("share-native", "share-pic", "share-copy", "share-save", "share-close"):
+        assert f'act === "{act}"' in app, act
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert "#px-host" in css and ".m-share {" in css and ".m-sh-fig" in css and ".m-lock .m-toast" in css
+
+
+SHADOWS_HARNESS = r"""
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const i = src.indexOf("function shadowsOf(");
+let d = 0, j = src.indexOf("{", i);
+for (; j < src.length; j++) { if (src[j] === "{") d++; else if (src[j] === "}" && --d === 0) break; }
+const shadowsOf = new Function(src.slice(i, j + 1) + "; return shadowsOf;")();
+console.log(JSON.stringify([
+  shadowsOf("rgb(31, 26, 23) 20px 20px 0px 0px, rgba(0, 0, 0, 0) 40px 20px 0px 0px, rgb(255, 0, 0) 60px 0px 3px 0px, rgb(1, 2, 3) -20px 40px"),
+  shadowsOf("20px 40px 0px 0px rgb(9, 8, 7)"),
+  shadowsOf("rgba(255, 255, 255, 0.5) 20px 20px 0px 0px inset, #ffcf3f 0px 20px 0px 0px"),
+  shadowsOf("none"),
+]));
+"""
+
+
+@needs_node
+def test_share_cards_read_players_off_their_css_pixels():
+    """pixelsOf() draws a player on the share card from its layers' computed box-shadows: crisp ones only (no blur,
+    no inset, nothing transparent), colour first or last, as every browser writes them."""
+    r = subprocess.run([NODE, "-e", SHADOWS_HARNESS, str(M.SRC / "app.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    chrome, last, mixed, none = json.loads(r.stdout)
+    assert chrome == [["rgb(31, 26, 23)", 20, 20], ["rgb(1, 2, 3)", -20, 40]]
+    assert last == [["rgb(9, 8, 7)", 20, 40]] and mixed == [["#ffcf3f", 0, 20]] and none == []
+
+
+def test_friends_live_in_the_locker_with_a_page_each(site):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    friend = page.split('id="friend"')[1].split("</div>\n</div>")[0]
+    assert 'role="dialog"' in friend and 'aria-labelledby="friend-title"' in friend and 'data-act="friend-close"' in friend and " hidden" in friend
+    assert 'class="m-dot"' in page.split('id="tab-locker"')[1].split("</button>")[0]          # a friend request waiting
+    app = (M.SRC / "app.js").read_text(encoding="utf-8")
+    for path in ('"/api/friends"', '"/api/friends/add"', '"/api/friends/answer"', '"/api/friends/remove"', '"/api/friends/team"', '"/api/link/league"'):
+        assert path in app, path
+    assert "friend-" in app.split("function route()")[1].split("\n  }\n")[0]                 # #friend-CODE links
+    for act in ("friend-close", "friend-remove", "fwatch", "login-other", "friends-load"):
+        assert f'act === "{act}"' in app, act
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert ".m-fr {" in css and ".m-fp-roster" in css and ".m-xl {" in css and ".m-team.m-pick" in css
+
+
+ESPN_LINK_HARNESS = r"""
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const pick = (name) => { const i = src.indexOf("function " + name + "("); let d = 0, j = src.indexOf("{", i);
+  for (; j < src.length; j++) { if (src[j] === "{") d++; else if (src[j] === "}" && --d === 0) break; } return src.slice(i, j + 1); };
+const espnLink = new Function(pick("espnLink") + "; return espnLink;")();
+console.log(JSON.stringify(["12345", " 1331882803 ", "https://fantasy.espn.com/basketball/team?leagueId=777&teamId=3&seasonId=2027",
+  "https://fantasy.espn.com/basketball/league?leagueId=42", "https://fantasy.espn.com/football/team?leagueId=777&teamId=3", "hello", "12"].map(espnLink)));
+"""
+
+
+@needs_node
+def test_a_team_from_another_league_is_found_from_its_espn_link():
+    r = subprocess.run([NODE, "-e", ESPN_LINK_HARNESS, str(M.SRC / "app.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    plain, spaced, team, league, football, word, short = json.loads(r.stdout)
+    assert plain == {"league": "12345", "team": None} and spaced == {"league": "1331882803", "team": None}
+    assert team == {"league": "777", "team": 3, "other": False} and league == {"league": "42", "team": None, "other": False}
+    assert football["other"] is True and word is None and short is None                     # only basketball, and only IDs
+
+
+def test_a_matchup_on_the_scores_tab_opens_both_teams_players(site):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    match = page.split('id="match"')[1].split("</div>\n</div>")[0]
+    assert 'role="dialog"' in match and 'aria-labelledby="match-title"' in match and 'data-act="match-close"' in match and " hidden" in match
+    app = (M.SRC / "app.js").read_text(encoding="utf-8")
+    card = app.split("function matchupRow(")[1].split("\n  }\n")[0]
+    assert "data-match=" in card and "data-watch=" in card and "data-recap=" in card      # the card opens it; Watch and Recap stay on it
+    assert card.count("<button") == card.count("</button>")                               # side by side, never one inside another
+    for act in ("match-close", "match-again"):
+        assert f'act === "{act}"' in app, act
+    assert "closeMatch()" in app.split("const closeTop = ")[1].split("\n")[0]
+    css = (out / "app.css").read_text(encoding="utf-8")
+    assert ".m-mu-tap {" in css and ".m-mt-row {" in css and ".m-mt-lead {" in css
+
+
+FACEOFF_HARNESS = r"""
+const P = require(process.argv[1]), I = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const L = P.parseMatchup(I.week, 62), R = P.parseRosters(I.rosters, 2027);
+const see = (view, D) => P.faceoff(view, D[1].players, D[6].players).map((g) => [g.key, g.rows.map(([l, a, b]) => [l, a && a.name, b && b.name])]);
+process.stdout.write(JSON.stringify({ totals: [L[1].total, L[6].total], first: L[1].players[0], gone: L[1].players.find((p) => p.name === "Traded Away"),
+  week: see("week", L), today: see("today", L), season: see("season", R), avgs: R[1].players.map((p) => [p.name, p.avg]),
+  left: I.left.map(([sps, pro, now]) => P.gamesLeft(I.tips, sps, pro, now)), empty: [P.parseMatchup(null, 62), P.parseMatchup({}, 62), P.parseRosters({}, 2027)] }));
+"""
+
+
+def espn_player(pid, name, slot=0, *, day_pts=None, week=None, pro=24, pos=5, injury="ACTIVE", avg=None, gp=20):
+    """A player as ESPN lists them on a roster: (that day's entry, the week's entry), either None."""
+    stats = [] if day_pts is None else [{"scoringPeriodId": 62, "statSourceId": 1, "appliedTotal": 99.0},      # (a projection: ignored)
+                                        {"scoringPeriodId": 62, "statSourceId": 0, "appliedTotal": day_pts}]
+    if avg is not None:
+        stats += [{"id": "102027", "appliedAverage": 77.7, "stats": {"42": 82.0}}, {"id": "002026", "appliedAverage": 66.6, "stats": {"42": 82.0}},
+                  {"id": "002027", "appliedAverage": avg, "stats": {"42": float(gp)} if gp else {}}]
+    pl = {"id": pid, "fullName": name, "proTeamId": pro, "defaultPositionId": pos, "injuryStatus": injury, "stats": stats}
+    on = None if slot is None else {"playerId": pid, "lineupSlotId": slot, "playerPoolEntry": {"player": pl, "appliedStatTotal": day_pts or 0.0}}
+    return on, None if week is None else {"playerId": pid, "lineupSlotId": 0, "playerPoolEntry": {"player": pl, "appliedStatTotal": week}}
+
+
+def espn_side(tid, players, live=None, total=0.0):
+    return {"teamId": tid, "totalPoints": total, **({} if live is None else {"totalPointsLive": live}),
+            "rosterForCurrentScoringPeriod": {"entries": [on for on, _ in players if on]},
+            "rosterForMatchupPeriod": {"entries": [wk for _, wk in players if wk]}}
+
+
+@needs_node
+def test_two_teams_players_face_to_face():
+    """plays.js: who's on each side of a matchup, what each has scored for it this week (someone since traded included),
+    and how the two sides are paired: by points, by lineup slot, by season average."""
+    ours = [espn_player(1, "Star Center", 4, day_pts=49.0, week=254.0), espn_player(2, "Bench Guard", 12, week=150.0, pos=1, pro=16),
+            espn_player(3, "Hurt Wing", 13, injury="OUT", pos=3, pro=16), espn_player(4, "Traded Away", None, week=35.0, pro=6),
+            espn_player(5, "Second Util", 11, day_pts=12.0, week=20.0, injury="DAY_TO_DAY"), espn_player(6, "First Util", 11, day_pts=30.0, week=30.0),
+            espn_player(7, "Just Added", 0, pos=1)]
+    theirs = [espn_player(21, "Their Center", 4, day_pts=13.0, week=13.0), espn_player(22, "Their Util", 11, day_pts=5.0, week=152.0)]
+    roster = [espn_player(1, "Star Center", 4, avg=68.1), espn_player(3, "Hurt Wing", 13, avg=51.2), espn_player(8, "No Games Yet", 13, avg=0.0, gp=0),
+              espn_player(9, "Rookie", 12)]
+    noon, night = 1_797_800_000_000, 1_797_830_000_000
+    r = subprocess.run([NODE, "-e", FACEOFF_HARNESS, str(PLAYS_JS)], capture_output=True, text=True, timeout=60, input=json.dumps({
+        "week": {"schedule": [{"home": espn_side(6, theirs, live=165.0), "away": espn_side(1, ours, live=489.0, total=440.0)}]},
+        "rosters": {"teams": [{"id": 1, "roster": {"entries": [on for on, _ in roster]}}, {"id": 2},
+                              {"id": 6, "roster": {"entries": [espn_player(21, "Their Center", 4, avg=19.6)[0]]}}]},
+        "tips": {"61": [[noon - 86_400_000, 24, 16, 1]], "62": [[noon, 24, 10, 2], [night, 16, 7, 3]]},
+        "left": [[[61, 62], 24, 0], [[61, 62], 24, noon - 1], [[61, 62], 24, night], [[61, 62], 16, noon + 1], [[62, 63], 2, 0], [[90, 91], 24, 0]]}))
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["totals"] == [489, 165]                                                    # the live count, not last night's
+    assert out["first"] == {"id": 1, "name": "Star Center", "pro": 24, "nba": "SA", "pos": "C", "hurt": "", "slot": 4, "day": 49, "week": 254}
+    assert out["gone"]["slot"] is None and out["gone"]["week"] == 35 and out["gone"]["nba"] == "DAL"
+    assert out["week"] == [["all", [["1", "Star Center", "Their Util"], ["2", "Bench Guard", "Their Center"], ["3", "Traded Away", None],
+                                    ["4", "First Util", None], ["5", "Second Util", None], ["6", "Just Added", None], ["7", "Hurt Wing", None]]]]
+    assert out["today"] == [["start", [["PG", "Just Added", None], ["C", "Star Center", "Their Center"], ["UTIL", "First Util", "Their Util"], ["UTIL", "Second Util", None]]],
+                            ["bench", [["BE", "Bench Guard", None]]], ["ir", [["IR", "Hurt Wing", None]]]]       # the traded player isn't in it
+    assert out["season"] == [["all", [["1", "Star Center", "Their Center"], ["2", "Hurt Wing", None], ["3", "Rookie", None], ["4", "No Games Yet", None]]]]
+    assert out["avgs"] == [["Star Center", 68.1], ["Hurt Wing", 51.2], ["No Games Yet", None], ["Rookie", None]]  # this season's, once there's a game
+    assert out["left"] == [2, 1, 0, 1, 0, None]                                           # None: the tip-off times don't reach those days
+    assert out["empty"] == [{}, {}, {}]
 
 
 def test_accounts_are_built_in_only_with_a_server(site, snap_file, tmp_path):
@@ -175,6 +347,91 @@ def test_accounts_are_built_in_only_with_a_server(site, snap_file, tmp_path):
     assert 'const API = "https://accounts.example";' in (tmp_path / "app.js").read_text(encoding="utf-8")
     css = (out / "app.css").read_text(encoding="utf-8")
     assert ".m-xp" in css and ".m-code" in css and ".m-r-legendary" in css and ".m-drop" in css
+
+
+# ------------------------------------------------------------------------------------------ the Team tab (its rules: test_moves.py)
+def test_the_site_has_the_team_tab(site, snap_file, tmp_path):
+    out, _ = site
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert re.findall(r'role="tab" id="tab-\w+" data-tab="(\w+)"', page) == ["game", "team", "scores", "table", "heat", "shop", "locker"]
+    tab = page.split('id="tab-team"')[1].split("</button>")[0]
+    assert "m-glyph" in tab and "<span>Team</span>" in tab and 'class="m-dot"' in tab                # the dot: a trade offer waiting
+    assert 'id="panel-team"' in page
+    sheet = page.split('id="play"')[1].split("</div>\n</div>")[0]
+    assert 'role="dialog"' in sheet and 'aria-modal="true"' in sheet and 'aria-labelledby="play-title"' in sheet and " hidden" in sheet
+    assert 'data-tact="back"' in sheet and 'data-tact="close"' in sheet and 'id="play-body"' in sheet
+    css = (out / "app.css").read_text(encoding="utf-8")
+    for rule in (".m-tm-seg", ".m-days", ".m-ros", ".m-pk-bar", ".m-de-s", ".m-ck", ".m-wo", ".m-do "):
+        assert rule in css, rule
+    assert f"const ESPN = {json.dumps(M.ESPN_URL)};" in (out / "app.js").read_text(encoding="utf-8")
+    M.build(tmp_path, snap_file, espn="http://127.0.0.1:8787/espn/")                                 # the pretend one, to try it out
+    assert 'const ESPN = "http://127.0.0.1:8787/espn";' in (tmp_path / "app.js").read_text(encoding="utf-8")
+
+
+def test_the_app_and_the_team_tab_find_what_they_ask_of_each_other():
+    """app.js and team.js are separate files: a helper one of them doesn't pass on would only fail once it's tapped."""
+    app, team = ((M.SRC / f).read_text(encoding="utf-8") for f in ("app.js", "team.js"))
+    names = lambda text: set(re.findall(r"[A-Za-z_$][\w$]*", text))                                  # noqa: E731
+    given = names(app.split("window.TCTeam({")[1].split("});")[0])
+    asked = names(team.split("const { ")[1].split(" } = A")[0]) | set(re.findall(r"\bA\.([\w$]+)", team))
+    assert asked <= given, asked - given
+    back = team.rsplit("return { ", 1)[1].split(" };")[0]
+    offered = {x.split(":")[0].strip() for x in re.split(r",\s*(?![^()]*\))", back)}
+    assert set(re.findall(r"\bTEAM\.(\w+)", app)) <= offered
+
+
+def test_every_button_on_the_team_tab_does_something():
+    team, page = ((M.SRC / f).read_text(encoding="utf-8") for f in ("team.js", "index.html"))
+    drawn = set(re.findall(r'data-tact="([\w-]+)"', team + page)) | set(re.findall(r'\bbtn\("([\w-]+)"', team))
+    handled = set(re.findall(r'\ba === "([\w-]+)"', team))
+    assert {"send", "yes", "no", "counter", "take-back"} <= drawn and drawn <= handled, drawn - handled
+
+
+def test_the_app_only_reads_from_espn_and_never_asks_for_an_espn_login():
+    """ESPN lets no other app make a move. This one reads public data, and links to ESPN's own page for the last tap."""
+    src = {f: (M.SRC / f).read_text(encoding="utf-8") for f in ("app.js", "team.js", "moves.js", "plays.js")}
+    assert all("fetch(" not in src[f] for f in ("team.js", "moves.js", "plays.js"))                  # everything goes through app.js
+    calls = [c.split(";\n")[0] for c in src["app.js"].split("fetch(ESPN_URL")[1:]]
+    assert calls and all("method" not in c and "credentials" not in c for c in calls)
+    for f, text in src.items():
+        assert "espn_s2" not in text and "SWID" not in text, f
+
+
+BACK_HARNESS = r"""
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const i = src.indexOf("function backButton("); let d = 0, j = src.indexOf("{", i);
+for (; j < src.length; j++) { if (src[j] === "{") d++; else if (src[j] === "}" && --d === 0) break; }
+const els = { "#share": { hidden: true }, "#play": { hidden: true } }, COVERS = Object.keys(els), location = { hash: "" };
+let steps = ["page"], at = 0, pop, changed, closes = 0, left = false;
+const history = { pushState() { steps = steps.slice(0, ++at).concat("over"); }, back() { if (at) { at--; pop(); } else left = true; } };
+const window = { addEventListener: (k, f) => { if (k === "popstate") pop = f; } };
+class MutationObserver { constructor(f) { changed = f; } observe() {} }
+const top = () => COVERS.find((x) => !els[x].hidden), closeTop = () => { closes++; els[top()].hidden = true; };
+new Function("COVERS", "$", "closeTop", "history", "location", "window", "MutationObserver", src.slice(i, j + 1) + "; backButton();")(COVERS, (x) => els[x], closeTop, history, location, window, MutationObserver);
+const see = () => [steps[at], top() || null, closes, left], out = [see()];
+const open = (x) => { els[x].hidden = false; changed(); out.push(see()); };
+const x = (id) => { els[id].hidden = true; changed(); out.push(see()); };
+const back = () => { history.back(); changed(); out.push(see()); };
+open("#play"); open("#share"); back(); back(); open("#play"); x("#play"); back();
+console.log(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_the_back_button_closes_what_is_on_top_instead_of_leaving():
+    app, page = ((M.SRC / f).read_text(encoding="utf-8") for f in ("app.js", "index.html"))
+    covers = re.findall(r'"#(\w+)"', app.split("const COVERS = [")[1].split("]")[0])
+    assert all(re.search(rf'id="{c}"[^>]* hidden', page) for c in covers)
+    assert app.split("const closeTop = () => ")[1].split(";")[0].count("()") == len(covers)          # Back and Escape reach every one
+    assert 'if (e.key === "Escape") closeTop();' in app
+    r = subprocess.run([NODE, "-e", BACK_HARNESS, str(M.SRC / "app.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    start, sheet, both, one, none, again, crossed, leaves = json.loads(r.stdout)
+    assert start == ["page", None, 0, False] and sheet == ["over", "#play", 0, False] and both == ["over", "#share", 0, False]
+    assert one == ["over", "#play", 1, False]               # the one on top closes; the one under it keeps a step for the next Back
+    assert none == ["page", None, 2, False]
+    assert again == ["over", "#play", 2, False] and crossed == ["page", None, 2, False]              # closed with its X: the step goes too
+    assert leaves == ["page", None, 2, True]                # and with nothing open, Back leaves, as it should
 
 
 # ------------------------------------------------------------------------------------------ the sound
@@ -228,7 +485,8 @@ def test_the_site_has_sound_made_in_the_phone(site):
     snd = page.split('id="snd"')[1].split("</button>")[0]
     assert 'aria-label="Sound"' in snd and 'aria-pressed="true"' in snd
     assert 'class="m-snd-on"' in snd and 'class="m-snd-off"' in snd and snd.count("m-glyph") == 2
-    assert page.index('src="sound.js') < page.index('src="court.js') < page.index('src="app.js')
+    order = [page.index(f'src="{js}.js') for js in ("plays", "moves", "sound", "court", "team", "app")]
+    assert order == sorted(order)                           # each one finds the ones it uses already there
     sound = (out / "sound.js").read_text(encoding="utf-8")
     import re
 
@@ -243,8 +501,9 @@ def test_every_sound_the_app_and_the_court_ask_for_exists():
     from tradecalc.ui import livecourt
 
     rep = sound_report()
-    asked = sounds_the_app_asks_for((M.SRC / "app.js").read_text(encoding="utf-8"))
-    assert len(asked) >= 20
+    asked, team = (sounds_the_app_asks_for((M.SRC / f).read_text(encoding="utf-8")) for f in ("app.js", "team.js"))
+    assert len(asked) >= 20 and len(team) >= 6
+    asked |= team
     assert asked <= set(rep["fx"]), asked - set(rep["fx"])
     import re
 
@@ -268,7 +527,7 @@ def test_sound_settings_tunes_and_the_sound_test():
 @needs_node
 def test_scripts_parse(site):
     out, _ = site
-    for name in ("plays.js", "sound.js", "court.js", "app.js", "sw.js"):
+    for name in ("plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js", "sw.js"):
         r = subprocess.run([NODE, "--check", str(out / name)], capture_output=True, text=True)
         assert r.returncode == 0, (name, r.stderr)
 

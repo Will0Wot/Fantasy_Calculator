@@ -2,7 +2,7 @@
 // /api/ (accounts.js). Discord POSTs every slash command here; each request's Ed25519 signature is checked against
 // the app's public key (Discord also tests that bad signatures are refused). Answers come from the snapshot the
 // daily GitHub job commits (SNAPSHOT_URL), kept for two minutes per Worker instance.
-import { handleApi } from "./accounts.js";
+import { handleApi, handleShare } from "./accounts.js";
 import { handleInteraction } from "./bot.js";
 
 const FRESH_MS = 2 * 60 * 1000;
@@ -53,7 +53,9 @@ async function signedByDiscord(request, body, publicKeyHex) {
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname.startsWith("/api/")) return handleApi(request, env);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/api/")) return handleApi(request, env);
+    if (path.startsWith("/s/")) return handleShare(request, env);      // a shared card's link (and the card)
     if (request.method === "GET") return new Response("Fantasy odds bot is running.");
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
     const body = await request.text();

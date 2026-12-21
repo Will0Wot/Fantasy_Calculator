@@ -159,7 +159,7 @@
   // Each one schedules itself at time t into `out` (and gives its length); gap: the least time between two.
   const FX = {};
   const def = (name, gap, fn) => { FX[name] = { gap, fn }; };
-  const TABS = ["C6", "D6", "E6", "G6", "A6"], POPS = ["G5", "A5", "C6", "D6", "E6", "G6"];
+  const TABS = ["C6", "D6", "E6", "G6", "A6", "C7", "D7"], POPS = ["G5", "A5", "C6", "D6", "E6", "G6"];
 
   // the court
   def("bounce", 0.06, (R, t, o, out) => {        // the ball on the hardwood
@@ -344,6 +344,12 @@
     tone(R, out, { t: t + 0.32, d: 0.06, f: "E6", wave: "p25", v: 0.06, hold: true, r: 0.01 });
     tone(R, out, { t: t + 0.39, d: 0.22, f: "B6", wave: "p25", v: 0.06 });
     return 0.66;
+  });
+  def("snap", 0.3, (R, t, o, out) => {           // a share card is ready: a camera's shutter, click-clack, and a blip
+    hiss(R, out, { t, d: 0.025, f: 3800, q: 1.2, v: 0.34, a: 0.001 });
+    hiss(R, out, { t: t + 0.07, d: 0.04, f: 1700, q: 1.6, v: 0.26, a: 0.001 });
+    tone(R, out, { t: t + 0.14, d: 0.1, f: "A6", wave: "p25", v: 0.05 });
+    return 0.3;
   });
   def("unequip", 0.08, (R, t, o, out) => {       // and off
     hiss(R, out, { t, d: 0.12, f: 5000, to: 1100, q: 1.3, v: 0.18, a: 0.03 });
@@ -754,7 +760,7 @@
     ["Steal", () => scored({ kind: "steal", pts: 5 })], ["Sneakers", () => play("squeak")], ["Whistle", () => play("whistle")],
     ["Buzzer", () => play("buzzer")], ["Crowd", () => play("roar")], ["Organ", () => play("organ")],
     ["On fire", () => play("fire")], ["Rain cloud", () => play("rain")], ["Storm", () => play("thunder")],
-    ["Coin", () => play("coin")], ["Cha-ching", () => play("buy")], ["Try it on", () => play("equip")], ["Shuffle", () => play("dice")],
+    ["Coin", () => play("coin")], ["Cha-ching", () => play("buy")], ["Try it on", () => play("equip")], ["Shuffle", () => play("dice")], ["Snapshot", () => play("snap")],
     ["Recap", () => play("jingle")], ["Win", () => play("win")], ["Loss", () => play("loss")], ["Tie", () => play("tie")],
     ["Trade", () => play("trade")], ["Level up", () => play("levelup")], ["Achievement", () => play("unlock")],
   ];

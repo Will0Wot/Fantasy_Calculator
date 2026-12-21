@@ -108,7 +108,11 @@ Type `/odds` in your server to try it.
 
 The same Worker answers the phone app under `/api/` (`src/accounts.js`): accounts, each account's level, coins,
 closet and achievements, the player each account makes in the app's Locker (skin tone, hairstyle, hair colour,
-beard, number) with its six saved outfits, and the look every phone dresses a team's player in. Everyone makes an account with
+beard, number) with its six saved outfits, and the look every phone dresses a team's player in. It also keeps the
+cards people share from the app: `/s/<id>` is a short link that unfurls into the card in Discord, Messages and the
+rest, then opens the app, and friends: accounts that agreed to see each other's teams (`/api/friends`), even
+in another public ESPN basketball league, whose teams it reads from ESPN. And it carries trade offers from one team
+to another (`/api/trades`), to agree on in the app before the trade is proposed on ESPN. Everyone makes an account with
 a username and a password (the phone stretches the password; the Worker only ever sees and keeps a salted hash
 of that). Then they connect it to their ESPN team with the team's code, three words from the commissioner. Or,
 without one, they set their ESPN team abbreviation to a 4-letter code for a minute, which the Worker finds in
@@ -131,14 +135,15 @@ Put the id it prints into `wrangler.toml` (`[[kv_namespaces]]`, binding `ACCOUNT
 set the Worker's address as `API_URL` in `tradecalc/mobile.py` (the phone app builds without accounts while it's
 empty). The signing secret is made on first use and kept in the store.
 
-To try it all on this computer, with a pretend ESPN whose abbreviations you change yourself:
+To try it all on this computer, with a pretend ESPN (invented players; you change the abbreviations and make the moves
+yourself, see the top of `dev.mjs`):
 
 ```bash
 node discord-bot/dev.mjs
 ```
 
 ```bash
-.venv/bin/python -m tradecalc.mobile --api http://127.0.0.1:8787
+.venv/bin/python -m tradecalc.mobile --api http://127.0.0.1:8787 --espn http://127.0.0.1:8787/espn
 ```
 
 ## Changing things

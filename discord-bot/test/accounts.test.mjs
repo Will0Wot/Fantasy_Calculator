@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import worker from "../src/worker.js";
-import { codeHash, levelOf, playAchievements } from "../src/accounts.js";
+import { codeHash, forget, levelOf, playAchievements } from "../src/accounts.js";
 import { WORDS, makeCode, normCode } from "../src/words.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url)));
@@ -44,16 +44,46 @@ function kv() {
   return { m, get: async (k) => (m.has(k) ? m.get(k) : null), put: async (k, v) => { m.set(k, String(v)); } };
 }
 let snap = league();
+const OTHER = [{ id: 1, name: "Splash Bros", abbrev: "SPL", owner: "{X-1}" }, { id: 2, name: "Board Men", abbrev: "BRD", owner: "{X-2}" },
+               { id: 3, name: "Fast Breakers", abbrev: "FST", owner: "{X-3}" }, { id: 4, name: "Zone Defense", abbrev: "ZON", owner: "{X-4}" }];
+function espnJson(teams, name) {                 // enough of ESPN's league views: teams with records and rosters, this week's games
+  return {
+    settings: { name, scoringSettings: { scoringType: "H2H_POINTS" }, tradeSettings: { deadlineDate: deadline } }, status: { currentMatchupPeriod: 3 },
+    teams: teams.map((t, i) => ({
+      id: t.id, name: t.name, abbrev: t.abbrev, primaryOwner: t.owner, owners: [t.owner], playoffSeed: i + 1,
+      record: { overall: { wins: 3 - i, losses: i, ties: 0, pointsFor: 900 - i * 50, streakType: "WIN", streakLength: 1 } },
+      roster: { entries: [
+        { lineupSlotId: 0, injuryStatus: "ACTIVE", playerPoolEntry: { player: { fullName: "Guard " + t.id, proTeamId: 13, eligibleSlots: [0, 1, 5, 11, 12] } } },
+        { lineupSlotId: 12, injuryStatus: "DAY_TO_DAY", playerPoolEntry: { player: { fullName: "Bench " + t.id, proTeamId: 9, eligibleSlots: [3, 4, 9] } } },
+      ] },
+    })),
+    schedule: [
+      { matchupPeriodId: 2, home: { teamId: teams[0].id, totalPoints: 1 }, away: { teamId: teams[1].id, totalPoints: 2 }, winner: "AWAY" },
+      { matchupPeriodId: 3, home: { teamId: teams[0].id, totalPoints: 100, totalPointsLive: 101.5 }, away: { teamId: teams[1].id, totalPoints: 90, totalPointsLive: 95 }, winner: "UNDECIDED" },
+      ...(teams[3] ? [{ matchupPeriodId: 3, home: { teamId: teams[2].id, totalPoints: 80 }, away: { teamId: teams[3].id, totalPoints: 85 }, winner: "UNDECIDED" }] : []),
+    ],
+  };
+}
 const abbrev = { 1: "ALP", 2: "BET", 3: "GAM" };
+// Every player's team on ESPN right now (id 101: team 1's first, and so on; 0: a free agent), which the trade tests change
+let onTeam = {}, tradeBusy = new Set(), deadline = null;
+const resetPlayers = () => { onTeam = Object.fromEntries([1, 2, 3].flatMap((t) => [1, 2, 3, 4].map((k) => [t * 100 + k, t]))); tradeBusy = new Set(); deadline = null; };
+resetPlayers();
+const poolJson = (ids) => ({ players: ids.filter((id) => id in onTeam).map((id) => ({
+  id, onTeamId: onTeam[id], status: onTeam[id] ? "ONTEAM" : "FREEAGENT", tradeLocked: tradeBusy.has(id),
+  player: { id, fullName: "Player " + id, proTeamId: 13, eligibleSlots: [0, 1, 5, 11, 12] } })) });
 let espnCalls = 0;
-globalThis.fetch = async (u) => {
+globalThis.fetch = async (u, init) => {
   u = String(u);
   if (u.includes("/catalog.json")) return Response.json(catalog);
   if (u.includes("/snapshot.json")) return Response.json(snap);
   if (u.startsWith("https://espn.test/")) {
     espnCalls++;
-    return Response.json({ teams: snap.teams.map((t) => ({ id: t.id, name: t.name, abbrev: abbrev[t.id], primaryOwner: snap._owners[t.id],
-                                                            owners: [snap._owners[t.id]] })) });
+    const id = (u.match(/leagues\/(\d+)/) || [])[1];
+    if (u.includes("kona_player_info")) return Response.json(poolJson(JSON.parse(init.headers["x-fantasy-filter"]).players.filterIds.value));
+    if (id === "666") return new Response("private", { status: 401 });               // a private league
+    if (id === "777") return Response.json(espnJson(OTHER, "Hoops Crew"));           // someone else's league
+    return Response.json(espnJson(snap.teams.map((t) => ({ id: t.id, name: t.name, abbrev: abbrev[t.id], owner: snap._owners[t.id] })), "Test"));
   }
   return new Response("nope", { status: 404 });
 };
@@ -467,4 +497,252 @@ test("the commissioner's tools: every team's code status, a new code that replac
   assert.equal((await call(e, "/api/admin/codes", undefined, owner.token)).status, 403);             // owners aren't commissioners
   assert.equal((await call(e, "/api/admin/code", { team: 1 }, owner.token)).status, 403);
   assert.ok((await call(e, "/api/admin/codes", undefined, boss.token)).json.teams.find((t) => t.id === 2).at);
+});
+
+test("shared cards: a link that unfurls into the picture, made by connected accounts only", async () => {
+  const store = kv(), e = env(store);
+  const png = (w, h, salt = 0) => {              // enough of a PNG for the server's check: its signature and size
+    const b = new Uint8Array(64), v = new DataView(b.buffer);
+    b.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+    v.setUint32(8, 13);
+    b.set([73, 72, 68, 82], 12);
+    v.setUint32(16, w);
+    v.setUint32(20, h);
+    b[24] = 8; b[25] = 6; b[40] = salt;
+    return Buffer.from(b).toString("base64");
+  };
+  const loner = await account(e, "loner");       // signed up, never connected to a team
+  assert.equal((await call(e, "/api/share", { png: png(1080, 1080) }, loner.token)).status, 403);
+  assert.equal((await call(e, "/api/share", { png: png(1080, 1080) })).status, 401);
+  const { token } = await signIn(e, 1);
+  const card = png(1080, 1080);
+  const r = await call(e, "/api/share", { png: card, title: "Week 8 recap: <script>alert(1)</script>", text: "Make fantasy more fun.", go: "recap-8-1" }, token);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.match(r.json.url, /^https:\/\/bot\.test\/s\/[A-Za-z0-9_-]{12}$/);
+  assert.equal((await call(e, "/api/share", { png: card, title: "again" }, token)).json.id, r.json.id);   // the same card, the same link
+  assert.equal((await call(e, "/api/share", { png: png(100, 100) }, token)).status, 400);                 // not one of the app's cards
+  assert.equal((await call(e, "/api/share", { png: Buffer.from("not a png at all, really").toString("base64") }, token)).status, 400);
+
+  const page = await worker.fetch(new Request(r.json.url), e), html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /^text\/html/);
+  assert.match(page.headers.get("content-security-policy"), /default-src 'none'/);
+  assert.ok(html.includes('<meta property="og:image" content="' + r.json.url + '.png">'));
+  assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(html.includes('content="3; url=https://will0wot.github.io/Fantasy_Calculator/#recap-8-1"'));
+  assert.ok(!html.includes("<script>") && html.includes("&lt;script&gt;"));
+  const pic = await worker.fetch(new Request(r.json.url + ".png"), e);
+  assert.equal(pic.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await pic.arrayBuffer()), Buffer.from(card, "base64"));
+
+  const odd = await call(e, "/api/share", { png: png(1080, 1080, 7), title: "x", go: "javascript:alert(1)" }, token);   // somewhere else: the app
+  assert.ok((await (await worker.fetch(new Request(odd.json.url), e)).text()).includes('content="3; url=https://will0wot.github.io/Fantasy_Calculator/"'));
+  const gone = await worker.fetch(new Request("https://bot.test/s/AAAAAAAAAAAA"), e);
+  assert.equal(gone.status, 302);
+  assert.equal(gone.headers.get("location"), "https://will0wot.github.io/Fantasy_Calculator/");
+  assert.equal((await worker.fetch(new Request("https://bot.test/s/AAAAAAAAAAAA.png"), e)).status, 404);
+});
+
+test("friends: a code, a request, a yes, and each other's teams (from any public league)", async () => {
+  const store = kv(), e = env(store);
+  const a = await signIn(e, 1), b = await signIn(e, 2);
+  const fa = (await call(e, "/api/friends", undefined, a.token)).json;
+  assert.match(fa.code, /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/);
+  assert.equal((await call(e, "/api/friends", undefined, a.token)).json.code, fa.code);                 // made once
+  assert.equal((await call(e, "/api/friends/add", { code: "BBBBBBBB" }, b.token)).status, 404);
+  assert.equal((await call(e, "/api/friends/add", { code: fa.code }, a.token)).status, 400);              // your own
+  const sent = (await call(e, "/api/friends/add", { code: fa.code.slice(0, 4).toLowerCase() + "-" + fa.code.slice(4) }, b.token)).json;
+  assert.deepEqual(sent.out.map((x) => x.tag), [a.me.tag]);
+  assert.equal((await call(e, "/api/me", undefined, a.token)).json.friendsIn, 1);
+  assert.equal((await call(e, "/api/friends/team", { id: b.me.id }, a.token)).status, 403);              // not friends yet
+
+  const yes = (await call(e, "/api/friends/answer", { id: b.me.id, yes: true }, a.token)).json;
+  assert.equal(yes.inb.length, 0);
+  const fb = yes.friends[0];
+  assert.equal(fb.id, b.me.id);
+  assert.deepEqual(fb.team, { league: "999", id: 2, home: true, name: "Beta", lname: "Test" });
+  assert.equal(fb.rec, "2-1");
+  assert.deepEqual(fb.game, { pts: 95, cats: null, opp: { id: 1, name: "Alpha", pts: 101.5, cats: null }, done: false, result: null });
+  assert.ok(fb.look && fb.look.on);
+  assert.equal((await call(e, "/api/friends", undefined, b.token)).json.friends[0].id, a.me.id);           // both ways
+
+  const page = (await call(e, "/api/friends/team", { id: b.me.id }, a.token)).json;
+  assert.equal(page.league.name, "Test");
+  assert.deepEqual(page.team.roster.map((p) => [p.name, p.pos, p.nba, p.hurt, p.slot]),
+                   [["Guard 2", "PG/SG", "LAL", "", "start"], ["Bench 2", "PF/C", "GS", "DTD", "bench"]]);
+  assert.equal(page.team.rank, 2);
+
+  // a friend from another league: an account that connects its team there, proved on ESPN the same way
+  const c = await account(e, "outsider");
+  assert.equal((await call(e, "/api/link/league", { league: "666" }, c.token)).status, 403);             // private
+  assert.equal((await call(e, "/api/link/league", { league: "abc" }, c.token)).status, 400);
+  const other = (await call(e, "/api/link/league", { league: "777" }, c.token)).json;
+  assert.equal(other.name, "Hoops Crew");
+  assert.deepEqual(other.teams.map((t) => t.name), ["Splash Bros", "Board Men", "Fast Breakers", "Zone Defense"]);
+  const start = (await call(e, "/api/link/start", { team: 3, league: "777" }, c.token)).json;
+  assert.equal(start.lname, "Hoops Crew");
+  assert.equal((await call(e, "/api/link/check", { challenge: start.challenge }, c.token)).status, 409);  // ESPN still shows FST
+  OTHER[2].abbrev = start.code;
+  const me = (await call(e, "/api/link/check", { challenge: start.challenge }, c.token)).json;
+  OTHER[2].abbrev = "FST";
+  assert.equal(me.linked, false);
+  assert.deepEqual(me.ext, { league: "777", team: 3, name: "Fast Breakers", lname: "Hoops Crew" });
+  const fc = (await call(e, "/api/friends", undefined, c.token)).json.code;
+  await call(e, "/api/friends/add", { code: fc }, a.token);
+  const both = (await call(e, "/api/friends/add", { code: fa.code }, c.token)).json;                      // they asked first: friends
+  assert.deepEqual(both.friends.map((x) => x.id), [a.me.id]);
+  const card = (await call(e, "/api/friends", undefined, a.token)).json.friends.find((x) => x.id === me.id);
+  assert.deepEqual(card.team, { league: "777", id: 3, home: false, name: "Fast Breakers", lname: "Hoops Crew" });
+  assert.equal(card.look, undefined);
+  assert.deepEqual([card.rec, card.rank, card.size, card.game.opp.name, card.game.pts], ["1-2", 3, 4, "Zone Defense", 80]);
+  const theirs = (await call(e, "/api/friends/team", { id: me.id }, a.token)).json;
+  assert.equal(theirs.league.name, "Hoops Crew");
+  assert.equal(theirs.team.name, "Fast Breakers");
+
+  const gone = (await call(e, "/api/friends/remove", { id: b.me.id }, a.token)).json;                      // no longer friends
+  assert.deepEqual(gone.friends.map((x) => x.id), [me.id]);
+  assert.equal((await call(e, "/api/friends", undefined, b.token)).json.friends.length, 0);
+  assert.equal((await call(e, "/api/friends/team", { id: b.me.id }, a.token)).status, 403);
+});
+
+// ------------------------------------------------------------------------------------------ trade offers
+async function traders() {                       // Alpha and Beta with accounts (Gamma has none)
+  resetPlayers();
+  forget();                                      // the league's rules are kept for a minute
+  snap = league();
+  const e = env(), a = await signIn(e, 1), b = await signIn(e, 2);
+  const as = (who) => ({ get: async () => (await call(e, "/api/trades", undefined, who.token)).json,
+                         post: (path, body) => call(e, "/api/trades/" + path, body, who.token),
+                         me: async () => (await call(e, "/api/me", undefined, who.token)).json });
+  return { e, a: as(a), b: as(b) };
+}
+const only = (r) => { assert.equal(r.offers.length, 1, JSON.stringify(r)); return r.offers[0]; };
+
+test("trade offers: sent, seen by the other team, accepted, then made on ESPN", async () => {
+  const { a, b } = await traders();
+  assert.deepEqual(await a.get(), { offers: [], teams: [1, 2] });
+  assert.deepEqual((await b.me()).offers, { in: 0, ans: 0 });
+  const sent = await a.post("send", { to: 2, give: [101, 102], get: [201], note: "  two for one,\n  you need depth  " });
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  const o = only(sent.json);
+  assert.deepEqual([o.from, o.to, o.state, o.note], [1, 2, "open", "two for one, you need depth"]);
+  assert.deepEqual(o.give, [101, 102].map((id) => ({ id, name: "Player " + id, pos: "PG/SG", nba: "LAL" })));      // names from ESPN, not the phone
+  assert.deepEqual((await b.me()).offers, { in: 1, ans: 0 });
+  assert.equal((await a.me()).offers.in, 0);
+  assert.equal((await a.post("answer", { id: o.id, yes: true })).status, 404);                                      // not yours to answer
+  assert.equal(only((await b.post("answer", { id: o.id, yes: true })).json).state, "accepted");
+  const seen = (await a.me()).offers;
+  assert.ok(seen.in === 0 && seen.ans > 0);
+  assert.equal((await b.post("answer", { id: o.id, yes: false })).status, 409);                                     // answered already
+
+  onTeam[101] = onTeam[102] = 2;                 // the trade goes through on ESPN
+  onTeam[201] = 1;
+  assert.equal(only(await a.get()).state, "done");
+  onTeam[201] = 0;                               // and stays done when someone in it moves on
+  assert.equal(only(await a.get()).state, "done");
+  assert.equal(only(await b.get()).state, "done");
+});
+
+test("trade offers: what can't be sent", async () => {
+  const { e, a } = await traders(), send = async (body) => (await a.post("send", body)), no = async (body, status, words) => {
+    const r = await send(body);
+    assert.equal(r.status, status, JSON.stringify(r.json));
+    assert.match(r.json.error, words);
+  };
+  await no({ to: 1, give: [101], get: [102] }, 400, /another team/);
+  await no({ to: 9, give: [101], get: [901] }, 400, /another team/);
+  await no({ to: 2, give: [], get: [201] }, 400, /at least one/);
+  await no({ to: 2, give: ["x", -5, 1.5], get: [201] }, 400, /at least one/);
+  await no({ to: 2, give: [1, 2, 3, 4, 5, 6, 7], get: [201] }, 400, /At most 6/);
+  await no({ to: 3, give: [101], get: [301] }, 409, /Gamma has no account/);
+  await no({ to: 2, give: [201], get: [202] }, 409, /Player 201 isn't on your team/);
+  await no({ to: 2, give: [101], get: [301] }, 409, /Player 301 isn't on Beta/);
+  await no({ to: 2, give: [101], get: [999] }, 409, /One of those players isn't on Beta/);
+  tradeBusy.add(202);
+  await no({ to: 2, give: [101], get: [202] }, 409, /Player 202 is in another trade/);
+  assert.equal((await send({ to: 2, give: [101], get: [201] })).status, 200);
+  await no({ to: 2, give: [101], get: [201] }, 409, /already offered/);
+  const stranger = await account(e, "stranger");
+  assert.equal((await call(e, "/api/trades", undefined, stranger.token)).status, 403);                              // no team here
+  assert.equal((await call(e, "/api/me", undefined, stranger.token)).json.offers, null);
+  assert.equal((await call(e, "/api/trades", undefined, "nonsense")).status, 401);
+});
+
+test("trade offers: a note stays short, and nobody sends after the deadline", async () => {
+  const { a } = await traders();
+  assert.equal(only((await a.post("send", { to: 2, give: [101], get: [201], note: "x".repeat(500) })).json).note.length, 140);
+  const late = await traders();
+  deadline = Date.now() - 1000;
+  const r = await late.a.post("send", { to: 2, give: [101], get: [201] });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /deadline has passed/);
+});
+
+test("trade offers: a counter closes the one it answers", async () => {
+  const { a, b } = await traders();
+  const first = (await a.post("send", { to: 2, give: [101], get: [201] })).json.id;
+  assert.equal((await a.post("send", { to: 2, give: [102], get: [201], re: first })).status, 409);                  // you can't counter your own
+  const r = (await b.post("send", { to: 1, give: [202], get: [101], re: first })).json;
+  assert.deepEqual(r.offers.map((o) => [o.from, o.state]), [[2, "open"], [1, "countered"]]);
+  assert.deepEqual([r.offers[1].ctr, r.offers[0].re], [r.id, first]);
+  assert.equal((await a.me()).offers.in, 1);
+  assert.equal((await b.post("answer", { id: first, yes: true })).status, 409);
+});
+
+test("trade offers: turned down, taken back, called off, run out", async () => {
+  const { e, a, b } = await traders(), state = async (id) => (await b.get()).offers.find((o) => o.id === id).state;
+  const one = (await a.post("send", { to: 2, give: [101], get: [201] })).json.id;
+  assert.equal((await b.post("cancel", { id: one })).status, 409);                                                 // nothing agreed yet
+  await b.post("answer", { id: one, yes: false });
+  assert.equal(await state(one), "declined");
+  const two = (await a.post("send", { to: 2, give: [101], get: [202] })).json.id;
+  await a.post("cancel", { id: two });
+  assert.equal(await state(two), "cancelled");
+  assert.equal((await a.get()).offers.find((o) => o.id === two).agreed, undefined);         // taken back before any answer
+  assert.match((await b.post("answer", { id: two, yes: true })).json.error, /took that offer back/);
+  const three = (await a.post("send", { to: 2, give: [101], get: [203] })).json.id;
+  await b.post("answer", { id: three, yes: true });
+  await b.post("cancel", { id: three });         // agreed, then thought better of it
+  assert.equal(await state(three), "cancelled");
+  assert.equal((await a.get()).offers.find((o) => o.id === three).agreed, true);
+  const four = (await a.post("send", { to: 2, give: [101], get: [204] })).json.id;
+  const key = [...e.ACCOUNTS.m.keys()].find((k) => k.startsWith("of:") && k.endsWith(":1")), doc = JSON.parse(e.ACCOUNTS.m.get(key));
+  doc.sent.find((o) => o.id === four).at -= 8 * 86400e3;
+  e.ACCOUNTS.m.set(key, JSON.stringify(doc));
+  assert.equal(await state(four), "expired");
+  assert.equal((await b.me()).offers.in, 0);
+  assert.match((await b.post("answer", { id: four, yes: true })).json.error, /run out/);
+});
+
+test("trade offers: someone in it changes teams, so it can't happen (and stops waiting)", async () => {
+  const { a, b } = await traders();
+  const id = (await a.post("send", { to: 2, give: [101], get: [201] })).json.id;
+  onTeam[101] = 0;                               // dropped
+  const r = await b.post("answer", { id, yes: true });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /Player 101 has changed teams/);
+  assert.deepEqual([only(await b.get()).state, only(await b.get()).gone], ["gone", "Player 101"]);
+  assert.equal((await b.me()).offers.in, 0);
+  assert.equal(only(await a.get()).state, "gone");
+});
+
+test("trade offers: two teams acting at once don't overwrite each other", async () => {
+  const { e, a, b } = await traders();
+  const [x, y] = await Promise.all([a.post("send", { to: 2, give: [101], get: [201] }), b.post("send", { to: 1, give: [202], get: [102] })]);
+  assert.deepEqual([x.status, y.status], [200, 200]);
+  assert.equal((await a.get()).offers.length, 2);
+  assert.equal((await b.get()).offers.length, 2);
+  assert.deepEqual([...e.ACCOUNTS.m.keys()].filter((k) => k.startsWith("of:")).sort(), ["of:999:2026-27:1", "of:999:2026-27:2"]);
+});
+
+test("reading a league: its rosters are never asked for all at once", async () => {
+  const { e, a } = await traders(), asked = [], real = globalThis.fetch;
+  globalThis.fetch = async (u, init) => { asked.push(String(u)); return real(u, init); };
+  try {
+    await a.post("send", { to: 2, give: [101], get: [201] });
+    await call(e, "/api/friends", undefined, (await account(e, "Alpha")).token);
+    await call(e, "/api/friends/team", {}, (await account(e, "Alpha")).token);
+  } finally { globalThis.fetch = real; }
+  const espn = asked.filter((u) => u.startsWith("https://espn.test/"));
+  assert.ok(espn.length > 0 && espn.filter((u) => u.includes("mRoster")).every((u) => u.includes("rosterForTeamId=")), espn.join("\n"));
 });
