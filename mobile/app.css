@@ -38,6 +38,15 @@ a { color: var(--tc-hi); }
 .m-sub { font: 12px/1.3 var(--tc-font); color: var(--m-amber-2); text-transform: uppercase; letter-spacing: .04em;
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-sub .m-on { color: #ff4d5e; animation: tc-blink 1s steps(1) infinite; }
+@media (max-width: 599px) {         /* a phone: the day and "● Live" get a line of their own under the buttons, so neither is cut off */
+  :root { --m-bar: 67px; }
+  .m-top { flex-wrap: wrap; gap: 0 2px; padding-top: calc(var(--m-top) + 4px); padding-bottom: 6px; }
+  .m-brand { display: contents; }
+  .m-title { flex: 1; min-width: 0; }
+  .m-sub { order: 1; flex: 0 0 100%; margin-top: -6px; line-height: 16px; }
+  .m-top .m-acct-lv { bottom: 7px; }          /* your level clears the line below */
+}
+@media (max-width: 359px) { .m-top { padding-left: 12px; } .m-title { font-size: 12px; letter-spacing: 0; } }     /* the smallest phones: the league's name stays whole */
 .m-icon-btn {
   position: relative; z-index: 1; flex: none; width: 44px; height: 44px; display: grid; place-items: center;
   border: 0; background: none; color: var(--m-amber); cursor: pointer;
