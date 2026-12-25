@@ -8,8 +8,8 @@ sound, made in the phone: mobile/sound.js):
   Team    what an owner does in ESPN's app: rosters and the lineup of any day, every player (free agents, waivers,
           everyone), adds, claims, drops, trades and trade offers, the league's moves (mobile/team.js, over the
           rules and checks in mobile/moves.js); ESPN lets no other app make a move, so the last tap is on ESPN
-  Scores  every matchup of a week: live totals and win chances, finals with the upsets, the weeks ahead, and
-          the week's trades
+  Scores  the season three ways: a week's matchups (live totals and win chances, finals with the upsets, the odds
+          of the weeks ahead, and the week's trades), one person's every week, and everyone's odds in one grid
   Table   the standings with the record each team was expected to have, and the season forecast
   Heat    the Heat check: every team as its pixel player, on fire or under a cloud
   Shop    coins for wins and streaks (coins.py) buy your pixel player's look: graded items, drops (shop.py);

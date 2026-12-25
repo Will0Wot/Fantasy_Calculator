@@ -225,6 +225,37 @@
     return out;
   };
 
+  // ------------------------------------------------------------------------------------------ the season
+  /* One team's every week, from the day's snapshot: who it plays, its chance to win (for a week that's been played, the
+     chance it had going in), how it went ("W", "L" or "T"; "" until the result is in) and the final score, its own first.
+     A week without a game has opp: null. */
+  function season(snap, t) {
+    const ids = snap.team_ids || [], num = (p) => (typeof p === "number" ? p : null);
+    return (snap.weeks || []).map(({ number: n }) => {
+      const r = ((snap.results || {})[n] || []).find((x) => x.home === t || x.away === t);
+      if (r) {
+        const home = r.home === t, won = r.winner === (home ? "HOME" : "AWAY"), lost = r.winner === (home ? "AWAY" : "HOME");
+        return { n, opp: home ? r.away : r.home, p: num(home ? r.p_home : r.p_away), res: won ? "W" : lost ? "L" : "T",
+                 pts: home ? [r.home_total, r.away_total] : [r.away_total, r.home_total] };
+      }
+      const g = ((snap.schedule || {})[n] || []).find((x) => x.includes(t)), other = g ? (g[0] === t ? g[1] : g[0]) : null;
+      const row = ((snap.odds || {})[n] || [])[ids.indexOf(t)];
+      return { n, opp: other === undefined ? null : other, p: row && other != null ? num(row[ids.indexOf(other)]) : null, res: "", pts: null };
+    });
+  }
+
+  /* A name for a crowded table: a team's first word ("Luca's"), with the next when it's under four letters ("No Ant"). A
+     first word that several teams share ("Team Smith", "Team Jones") says nothing, so theirs start at the second. */
+  function briefs(teams) {
+    const words = (t) => String(t.name).trim().split(/\s+/), first = (t) => words(t)[0].toLowerCase(), out = {};
+    for (const t of teams) {
+      let w = words(t);
+      if (w.length > 1 && teams.some((x) => x.id !== t.id && first(x) === first(t))) w = w.slice(1);
+      out[t.id] = w.length > 1 && w[0].length < 4 ? w[0] + " " + w[1] : w[0];
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------------------------------------ plays
   function short(name) {                           // "Victor Wembanyama" -> "V. Wembanyama"
     const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -381,6 +412,6 @@
   }
 
   return { POLL_S, STATS, MAX_REPLAY, GROUPED, CORRECTION, DAY_TOTAL, NBA, POSITIONS, HURT, SLOTS, BE, IR, GP, addDays, daysBetween, spOf, dayLabel, today,
-           parseDay, parseScores, parseMatchup, parseRosters, faceoff, gameOf, gamesLeft, onAir, stillToCome, tonightLine, clock, tipTable, short, lineOf, kindOf, play,
+           parseDay, parseScores, parseMatchup, parseRosters, faceoff, season, briefs, gameOf, gamesLeft, onAir, stillToCome, tonightLine, clock, tipTable, short, lineOf, kindOf, play,
            order, group, fold, settle, newTonight, tonightPlays, weekFeed };
 });

@@ -75,8 +75,8 @@ Details and rules for changing it: `docs/design.md`.
 ## Phone app
 
 **https://will0wot.github.io/Fantasy_Calculator/** is the league's app for phones: this week's game played out
-on the pixel court (live while NBA games are on), every matchup's score and win chance, the standings and the
-season forecast, and the Heat check. Pick your team once; the app remembers it.
+on the pixel court (live while NBA games are on), every matchup's score and win chance, anyone's odds for every
+week of the season, the standings and the season forecast, and the Heat check. Pick your team once; the app remembers it.
 
 - **Your team** (the Team tab): what you'd do in ESPN's app, live from ESPN.
   - **Roster:** any team's, with the lineup of any day this week. When someone in your lineup is out or has no game
@@ -95,8 +95,16 @@ season forecast, and the Heat check. Pick your team once; the app remembers it.
     player already picked, and says what's left to tap (ESPN may ask you to sign in first). This app never asks for your
     ESPN login. When the move is made, the app sees it by itself. There are no notifications: a trade offer shows when
     the app is opened.
-- **Head to head.** Tap any matchup on the Scores tab to see both teams' players side by side, read live from ESPN, with the
-  better of each pair marked. A week that's on has three views: every player's points this week, best against best
+- **Every week's odds** (the Scores tab), three ways:
+  - **By week:** tap any of the season's weeks in the strip at the top for its matchups. A week to come leads with each
+    team's chance to win, with the points it's projected for under it; a finished one has the score and the odds
+    before it.
+  - **By person:** pick anyone for their whole season: who they play each week still to come and their chance to win,
+    then every week they've played, with the chance they had. A team on the Table tab opens the same page.
+  - **Everyone:** one grid, a row a person and a column a week, each box as teal as a win is likely or as red as a loss,
+    with the number in it. Swipe it sideways for the other weeks.
+- **Head to head.** Tap a matchup in any of them to see both teams' players side by side, read live from ESPN, with the
+  better of each pair marked. ◄ and ► go on to the week's next game, or to that person's next week. A week that's on has three views: every player's points this week, best against best
   (including anyone dropped or traded since, so they add up to the score); today's lineups by position, with tip-off
   times and who's on the bench or injured; and season averages with the games each has left. A finished week shows who
   scored what, a coming one compares the season averages.

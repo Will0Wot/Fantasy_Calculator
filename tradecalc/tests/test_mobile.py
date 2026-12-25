@@ -275,6 +275,63 @@ def test_a_matchup_on_the_scores_tab_opens_both_teams_players(site):
     assert ".m-mu-tap {" in css and ".m-mt-row {" in css and ".m-mt-lead {" in css
 
 
+SEASON_HARNESS = r"""
+const P = require(process.argv[1]), I = JSON.parse(require("fs").readFileSync(0, "utf8"));
+process.stdout.write(JSON.stringify({ all: I.snap.team_ids.map((t) => P.season(I.snap, t)), stranger: P.season(I.snap, 99), bye: P.season(I.bye, 1),
+  tie: P.season(I.tie, 2)[0], empty: P.season({}, 1), briefs: I.names.map((ns) => Object.values(P.briefs(ns.map((name, id) => ({ id, name }))))) }));
+"""
+
+
+@needs_node
+def test_a_persons_every_week_with_the_odds(snap_file):
+    """plays.js: one team's season as the Scores tab lists it, and the short names in the grid of everyone's odds."""
+    snap = json.loads(snap_file.read_text(encoding="utf-8"))
+    bye, tie = copy.deepcopy(snap), copy.deepcopy(snap)
+    bye["schedule"]["3"] = [[2, 4], [1, None]]                                            # an odd number of teams: someone sits out
+    tie["results"]["1"][0].update(winner="TIE", away_total=1100.0, p_home=None, p_away=None)      # and a week with no odds kept
+    r = subprocess.run([NODE, "-e", SEASON_HARNESS, str(PLAYS_JS)], capture_output=True, text=True, timeout=60, input=json.dumps({
+        "snap": snap, "bye": bye, "tie": tie,
+        "names": [["No Ant No Problem", "Luca's Loud Team", "2017 Jeremy Lin", "Sengooners"], ["Team Smith", "Team Jones", "team"], ["  Al  ", "The Big Ones"]]}))
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["all"][0] == [{"n": 1, "opp": 2, "p": 0.3, "res": "W", "pts": [1100, 1000]},             # played: how it went, and the chance it had
+                             {"n": 2, "opp": 2, "p": snap["odds"]["2"][0][1], "res": "", "pts": None},
+                             {"n": 3, "opp": 3, "p": snap["odds"]["3"][0][2], "res": "", "pts": None}]
+    assert out["all"][1][0] == {"n": 1, "opp": 1, "p": 0.7, "res": "L", "pts": [1000, 1100]}            # the same game from the other side
+    ids = snap["team_ids"]
+    for t, rows in zip(ids, out["all"]):
+        assert [x["n"] for x in rows] == [w["number"] for w in snap["weeks"]]                         # every week, in order
+        for x in rows:
+            other = out["all"][ids.index(x["opp"])][x["n"] - 1]
+            assert other["opp"] == t and abs(x["p"] + other["p"] - 1) < 2e-4                          # both sides tell the same story
+    assert all(x["opp"] is None and x["p"] is None and not x["res"] for x in out["stranger"]) and out["empty"] == []
+    assert out["bye"][2] == {"n": 3, "opp": None, "p": None, "res": "", "pts": None}
+    assert out["tie"] == {"n": 1, "opp": 1, "p": None, "res": "T", "pts": [1100, 1100]}
+    assert out["briefs"] == [["No Ant", "Luca's", "2017", "Sengooners"], ["Smith", "Jones", "team"], ["Al", "The Big"]]
+
+
+def test_the_scores_tab_shows_a_week_a_person_or_everyone(site):
+    out, _ = site
+    app = (M.SRC / "app.js").read_text(encoding="utf-8")
+    body = lambda name: app.split(f"function {name}(")[1].split("\n  }\n")[0]              # noqa: E731
+    assert 'const SVIEWS = [["week", "By week"], ["person", "By person"], ["all", "Everyone"]];' in app
+    for data in ("week", "who", "sview", "mstep"):
+        assert f"t.dataset.{data}" in app, data                                           # each is answered by the tap handler
+    for name, opens in (("seasonRow", "data-match="), ("gridView", "data-match="), ("gridView", "data-week="), ("gridView", "data-who="),
+                        ("matchHead", "data-mstep="), ("seasonCard", "data-sview="), ("renderTable", "data-who=")):
+        assert opens in body(name), (name, opens)
+    for name in ("seasonRow", "gridView"):
+        assert "data-walk=" in body(name)                                                 # ◄ ► go through that person's weeks
+    assert "weekPairs(" in body("walk") and "P.season(" in body("walk")
+    assert '<th scope="row">' in body("gridView") and '<th scope="col"' in body("gridView")   # a real table, for screen readers
+    assert 'S.sview = "week"' in body("route")                                            # a shared week opens on that week
+    css = (out / "app.css").read_text(encoding="utf-8")
+    strip = css.split(".m-strip {")[1].split("}")[0]
+    assert "position: sticky" in strip and "overflow-x: auto" in strip                    # the weeks stay in reach
+    assert "position: sticky; left: 0" in css.split(".m-og tr > :first-child {")[1].split("}")[0]      # and so do the names
+    assert ".m-sea {" in css and ".m-od-up {" in css and ".m-od-dn {" in css and ".m-row-tap {" in css
+
+
 FACEOFF_HARNESS = r"""
 const P = require(process.argv[1]), I = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const L = P.parseMatchup(I.week, 62), R = P.parseRosters(I.rosters, 2027);

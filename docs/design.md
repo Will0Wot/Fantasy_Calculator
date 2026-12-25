@@ -204,8 +204,25 @@ same seeds (the snapshot's `app` section).
     checks with ESPN that both sides still have the players when an offer is sent and whenever the list is read.
     `/api/me` carries how many wait, which lights the dot on the tab and a card on the Game tab.
   - **The trade block** keeps players on ESPN after they've left a team, so `onBlock` counts only those still there.
-- **Head to head** (app.js: a matchup, opened; plays.js: `parseMatchup`, `parseRosters`, `faceoff`) opens over the Scores
-  tab from any matchup's card. The card isn't one big button (Watch and Recap sit on it, and buttons can't nest): a clear
+- **The Scores tab** (`renderScores`; `S.sview`) shows the season by week, by person or everyone at once, all from the
+  snapshot, so it works offline; only a week that's on also reads ESPN's live totals.
+  - **The strip** (`.m-strip`) has a chip a week, or a chip a person (you first, then the standings), and stays under the
+    top bar while the page scrolls. The one you're on is lit and slides to the middle; a new pick starts from its top.
+  - **One season, one source.** `P.season` (plays.js) works out a team's every week: who it plays, its chance (for a
+    played week, the chance it had going in), the result and the score. The person's list, the grid, the Game tab's
+    weeks to come and the ◄ ► of a matchup all read it, so they can't disagree.
+  - **Odds as colour** (`oddsBox`, `.m-od`): teal for a likely win, red for a likely loss, deeper the surer, nothing
+    between 45% and 55%. Not green and red: that pale, they look the same to colour-blind eyes. The number is always
+    printed, and the deepest tints keep the text at 4.8:1 or better in both themes. A played week has no tint: its letter
+    (W, L or T) says how it went.
+  - **The grid** is a real table in a box that scrolls sideways, with the names held at the left. It opens on this week and
+    remembers where you left it. The names in the boxes are `P.briefs` (a team's first word), cut at a whole letter.
+  - **Only what changed is drawn again.** A live score coming in leaves the strip, the scroll and the focus alone, and the
+    cards don't make their entrance twice (`.m-still`). The odds bars fill in a third of a second, so flipping through the
+    weeks never shows a bar that isn't there yet.
+- **Head to head** (app.js: a matchup, opened; plays.js: `parseMatchup`, `parseRosters`, `faceoff`) opens from any matchup:
+  a card, a week in a person's season or a box in the grid. ◄ ► step through the week's games or, from a person
+  (`data-walk`), through that person's weeks; the view you picked stays, and closing it lands on the matchup you got to. The card isn't one big button (Watch and Recap sit on it, and buttons can't nest): a clear
   button covers it and the two chips sit above that. One ESPN request brings a matchup's lineups for a day and each
   player's points for the week (the last day of a finished week, else today), so the players always add up to the score;
   the season averages are a second one, made only when that view is opened. Answers are kept 30 seconds (averages 10
