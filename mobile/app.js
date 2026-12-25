@@ -4,7 +4,8 @@
    ESPN's live scores, read straight from the phone:
      Game    your matchup as the live court (court.js, the website's court) and its projected final
      Team    rosters, lineups, every player, pickups, waivers and trades (team.js, a file of its own)
-     Scores  every matchup of a week: live, final or ahead, and the week's trades
+     Scores  the season three ways: a week's matchups (live, final or ahead, and the week's trades), one person's every
+             week with the odds of each, and everyone's odds in one grid
      Table   standings with expected records, and the season forecast
      Heat    every team as its pixel player, on fire or under a cloud
      Shop    the coins every team earns buy your player's look: with accounts (API) your account, connected to your
@@ -36,6 +37,7 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ESC[c]);
+  const soft = (s) => esc(s).replace(/([a-z])([A-Z])/g, "$1<wbr>$2");      // a name in a narrow place: "ParshyNextDoor" breaks between its words
   const store = {
     get(k, d) { try { const v = localStorage.getItem("tc." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("tc." + k, JSON.stringify(v)); } catch (e) { /* full or private: fine */ } },
@@ -43,7 +45,7 @@
 
   const S = {
     snap: null, snapAt: 0, team: store.get("team", null) === "none" ? null : store.get("team", null), watching: store.get("team", null) === "none",
-    tab: "game", watch: null, week: null,
+    tab: "game", watch: null, week: null, sview: "week", who: null, sc: { html: {}, at: "" }, gridX: null,
     table: "standings", scores: {}, lineups: {}, match: null, courts: {}, gameGen: 0, dirty: {}, air: false, offline: false, install: null,
     cat: "kit", tryOn: null, confirm: null, confirmTimer: 0, ward: null, jobs: [], showGen: 0, skipping: false, fresh: null,
     stest: 0, acct: null, looks: null, login: null, wearTimer: 0, loginTimer: 0,
@@ -67,6 +69,8 @@
   const today = () => P.today(leagueTz());
   const name = (t) => (S.snap.teams.find((x) => x.id === t) || {}).name || "Team " + t;
   const recOf = (t) => (S.snap.standings.find((r) => r.team_id === t) || {}).record || "";
+  const rankOf = (t) => (S.snap.standings.find((r) => r.team_id === t) || {}).rank || null;
+  const people = () => S.snap.standings.map((r) => r.team_id).sort((a, b) => (b === S.team ? 1 : 0) - (a === S.team ? 1 : 0));   // you, then the standings
   const weekNo = (n) => S.snap.weeks.find((w) => w.number === n);
   function curWeek() {
     const d = today(), ws = S.snap.weeks;
@@ -77,6 +81,10 @@
     const s = S.snap.schedule[String(n)];
     if (s) return s.map((p) => p.slice());
     return (S.snap.results[String(n)] || []).map((r) => [r.home, r.away]);
+  }
+  function weekPairs(n) {                        // a week's matchups as they're listed: your own first, with you on the left
+    const mine = (x) => (x[0] === S.team ? 1 : 0);
+    return pairsOf(n).filter((x) => x[0] != null && x[1] != null).map(([a, b]) => (b === S.team ? [b, a] : [a, b])).sort((x, y) => mine(y) - mine(x));
   }
   const resultOf = (n, a, b) => (S.snap.results[String(n)] || []).find((r) => (r.home === a && r.away === b) || (r.home === b && r.away === a));
   function oppOf(n, t) { const p = pairsOf(n).find((x) => x.includes(t)); return p ? (p[0] === t ? p[1] : p[0]) : null; }
@@ -412,68 +420,151 @@
   }
 
   function seasonCard(g) {                       // the weeks still to play, with your chance in each
-    const rows = S.snap.weeks.filter((w) => w.number > g.w.number && S.snap.schedule[String(w.number)]).map((w) => {
-      const o = oppOf(w.number, S.team);
-      if (o === null) return "";
-      const p = pWin(w.number, S.team, o);
-      return "<li><span class=\"m-wk\">Wk " + w.number + '</span><span class="m-vs">vs ' + esc(name(o)) + "<small>" + esc(span(w)) + " · " + esc(recOf(o)) + "</small>" +
-        (p === null ? "" : '<span class="m-bar" style="--p:' + (p * 100).toFixed(1) + '"><i></i></span>') + '</span><span class="m-p">' + pct(p) + "</span></li>";
-    }).join("");
-    return rows ? '<div class="m-h"><span>The rest of your season</span><b>Win chance</b></div><ol class="m-sched">' + rows + "</ol>" : "";
+    const rows = P.season(S.snap, S.team).filter((x) => x.n > g.w.number && x.opp !== null && !x.res).map((x) => seasonRow(S.team, x)).join("");
+    return rows ? '<div class="m-h"><span>The rest of your season</span><b>Win chance</b></div><ol class="m-sched">' + rows + "</ol>" +
+      '<div class="m-row-btns m-share-row"><button class="m-btn" type="button" data-sview="all">Everyone\'s odds ►</button></div>' : "";
   }
 
   // ------------------------------------------------------------------------------------------ Scores
+  // The season three ways: a week's matchups, one person's every week, and everyone's odds in one grid. The strip of weeks
+  // (or people) stays under the top bar, so the next one is always a tap away. Only what changed is drawn again: a live
+  // score coming in leaves the strip, and how far you've scrolled it, alone.
+  const SVIEWS = [["week", "By week"], ["person", "By person"], ["all", "Everyone"]];
+  const weekNow = () => (weekNo(S.week) ? S.week : curWeek().number);
+  const whoNow = () => (S.snap.team_ids.includes(S.who) ? S.who : people()[0]);
+
   function renderScores() {
-    const el = $("#panel-scores"), cur = curWeek();
-    const n = S.week || cur.number, w = weekNo(n) || cur, state = weekState(w), ws = S.snap.weeks;
-    const prev = ws.some((x) => x.number === n - 1), next = ws.some((x) => x.number === n + 1);
-    let status;
-    if (state === "final") status = "Final";
-    else if (state === "upcoming") status = "Starts " + title(P.dayLabel(w.start)) + " · win chances";
-    else status = (S.air ? '<span class="tc-live">● Live</span> · ' : "") + "Day " + (P.daysBetween(w.start, today()) + 1) + " of " + (P.daysBetween(w.start, w.end) + 1) +
-      (S.scores[n] ? " · ESPN " + new Date(S.scores[n].at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
-    const pairs = pairsOf(n).sort((x, y) => (y.includes(S.team) ? 1 : 0) - (x.includes(S.team) ? 1 : 0));
-    const rows = pairs.map(([a, b], i) => matchupRow(n, w, state, a, b, i)).join("");
-    el.innerHTML = '<div class="m-week"><button class="m-chip" type="button" data-week="' + (n - 1) + '" aria-label="Previous week"' + (prev ? "" : " disabled") + ">◄</button>" +
-      '<div class="m-week-name">Week ' + n + "<small>" + esc(span(w)) + "</small></div>" +
-      '<button class="m-chip" type="button" data-week="' + (n + 1) + '" aria-label="Next week"' + (next ? "" : " disabled") + ">►</button></div>" +
-      '<div class="m-status">' + status + "</div>" + (rows ? '<ul class="m-list">' + rows + "</ul>" + shareRow("week:" + n, "Share week " + n + "'s scores") :
-      '<p class="m-empty">No games this week.</p>') +
-      (state === "live" ? '<p class="m-note">Scores are live from ESPN; win chances are from this morning\'s projection.</p>' : "") + tradesCard(n);
+    const el = $("#panel-scores"), v = S.sview, on = v === "week" ? weekNow() : v === "person" ? whoNow() : 0, at = v + on, grid = $("#sc-grid");
+    if (!$("#sc-body")) {
+      S.sc = { html: {}, at: "" };
+      el.innerHTML = '<div class="m-seg" role="group" aria-label="Scores and odds">' + SVIEWS.map(([k, t]) => '<button type="button" data-sview="' + k + '">' + t + "</button>").join("") +
+        '</div><div class="m-strip" id="sc-strip" role="group"></div><div id="sc-body"></div>';
+    }
+    if (grid) S.gridX = grid.scrollLeft;
+    const same = S.sc.at === at, put = (id, html) => { if (S.sc.html[id] === html) return false; S.sc.html[id] = html; $(id).innerHTML = html; return true; };
+    S.sc.at = at;
+    $$(".m-seg button", el).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sview === v)));
+    const strip = $("#sc-strip"), fresh = put("#sc-strip", v === "week" ? weekStrip() : v === "person" ? whoStrip() : "");
+    strip.hidden = v === "all";
+    strip.setAttribute("aria-label", v === "week" ? "Pick a week" : "Pick a person");
+    $$("button", strip).forEach((b) => {         // the one you're on: lit, and in the middle
+      const lit = +(b.dataset.week || b.dataset.who) === on;
+      b.setAttribute("aria-pressed", String(lit));
+      if (lit && (fresh || !same)) strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: fresh || calm() ? "auto" : "smooth" });
+    });
+    const body = $("#sc-body"), held = document.activeElement, key = held && body.contains(held) ? held.dataset.match : "";
+    body.classList.toggle("m-still", same);      // new points in the same week: the cards don't make their entrance again
+    if (put("#sc-body", v === "week" ? weekView(on) : v === "person" ? personView(on) : gridView())) {
+      const back = key && $('[data-match="' + key + '"]', body), g = $("#sc-grid");
+      if (back) back.focus({ preventScroll: true });
+      if (g) g.scrollLeft = S.gridX === null ? $$("thead th", g)[S.snap.weeks.indexOf(curWeek()) + 1].offsetLeft - $("th", g).offsetWidth - 2 : S.gridX;   // this week first, beside the names (2: the gap between boxes)
+    }
+    if (v === "week" && espnInfo() && !S.scores[on] && weekState(weekNo(on)) === "final" && !(S.snap.results[String(on)] || []).length) {
+      refreshScores(on).then(() => { if (S.sc.at === at) renderScores(); }).catch(() => { /* the morning update has it */ });   // over, but not in the snapshot yet
+    }
+  }
+
+  function goScores(to) {                        // the Scores tab on a week, a person or everyone, from wherever you are
+    Object.assign(S, to);
+    if (S.tab !== "scores") { S.dirty.scores = true; show("scores", true); return; }
+    renderScores();
+    const past = $("#panel-scores .m-seg").getBoundingClientRect().bottom + 14 - $(".m-top").offsetHeight;
+    if (past < 0) window.scrollBy(0, past);      // scrolled down the last one: the new one starts at its top, just under the strip
+  }
+
+  const starts = (w) => (weekState(w) === "live" ? "Now" : md(w.start));
+  const weekStrip = () => S.snap.weeks.map((w) => '<button type="button" data-week="' + w.number + '" class="m-sp' + (weekState(w) === "final" ? " m-sp-old" : "") +
+    '" aria-label="Week ' + w.number + ", " + esc(span(w)) + '">Wk ' + w.number + "<small>" + starts(w) + "</small></button>").join("");
+  const whoStrip = () => people().map((t) => '<button type="button" data-who="' + t + '" class="m-sp m-sp-who">' + face(t) + "<span>" + soft(name(t)) + "</span></button>").join("");
+
+  // ---- by week
+  function weekView(n) {
+    const w = weekNo(n), state = weekState(w), rows = weekPairs(n).map(([a, b], i) => matchupRow(n, w, state, a, b, i)).join("");
+    const when = state === "final" ? "Final" : state === "upcoming" ? "Win chance" :
+      (S.air ? '<span class="tc-live">● Live</span> · ' : "") + "Day " + (P.daysBetween(w.start, today()) + 1) + " of " + (P.daysBetween(w.start, w.end) + 1);
+    const note = state === "live" ? "Scores are live from ESPN" + (S.scores[n] ? " (" + new Date(S.scores[n].at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ")" : "") +
+      "; win chances are from this morning's projection." : state === "upcoming" ? "Each team's chance to win and the points it's projected for, from this morning's update. Tap a matchup to see the players." : "";
+    return '<div class="m-h"><span>Week ' + n + " · " + esc(span(w)) + "</span><b>" + when + "</b></div>" + (rows ? '<ul class="m-list">' + rows + "</ul>" +
+      shareRow("week:" + n, "Share week " + n + (state === "upcoming" ? "'s odds" : "'s scores")) : '<p class="m-empty">No games this week.</p>') +
+      (note ? '<p class="m-note">' + esc(note) + "</p>" : "") + tradesCard(n);
   }
 
   function matchupRow(n, w, state, a, b, i) {
-    if (S.team !== null && b === S.team) [a, b] = [b, a];
     const me = a === S.team || b === S.team, r = state === "final" ? resultOf(n, a, b) : null;
-    let p = pWin(n, a, b), pts = [null, null], small = ["", ""], won = [false, false], foot = "", chip = "";
+    let p = pWin(n, a, b), pts = [null, null], big = null, small = ["", ""], won = [false, false], foot = "", chip = "";
     if (r) {
       const flip = r.home !== a;
       pts = flip ? [r.away_total, r.home_total] : [r.home_total, r.away_total];
       const pre = flip ? [r.p_away, r.p_home] : [r.p_home, r.p_away];
       won = [r.winner === (flip ? "AWAY" : "HOME"), r.winner === (flip ? "HOME" : "AWAY")];
       p = typeof pre[0] === "number" ? pre[0] : null;
-      small = pre.map((x) => (typeof x === "number" ? "had " + pct(x) : ""));
       const w0 = won[0] ? 0 : won[1] ? 1 : -1;
       if (w0 >= 0 && typeof pre[w0] === "number" && pre[w0] < 0.45) foot = '<span class="m-upset">Upset · ' + esc(name(w0 ? b : a)) + " had " + pct(pre[w0]) + "</span>";
       else if (w0 < 0) foot = "<span>Tie</span>";
       if (recapOf(n, a)) chip = '<button class="m-chip m-rc-chip" type="button" data-recap="' + n + "," + a + '">Recap ►</button>';
-    } else if (state === "live") {
-      pts = [soFar(n, a), soFar(n, b)];
-      small = [a, b].map((t) => { const x = projOf(n, t); return x ? "proj " + n0(x.mean) : ""; });
-      foot = me && !S.watch ? "<span>Your game</span>" : "";
-      chip = '<button class="m-chip m-rc-chip" type="button" data-watch="' + a + "," + b + '">Watch ►</button>';
-    } else {
+    } else if (state === "upcoming") {           // the odds are the story, with the points they come from under them
       pts = [a, b].map((t) => { const x = projOf(n, t); return x ? x.mean : null; });
-      small = ["projected", "projected"];
+      big = [pct(p), pct(p === null ? null : 1 - p)];
+      small = pts.map((x) => (x === null ? "" : "proj " + n0(x)));
+    } else {
+      pts = [soFar(n, a), soFar(n, b)];
+      small = [a, b].map((t) => { const x = projOf(n, t); return x && state === "live" ? "proj " + n0(x.mean) : ""; });
+      foot = me && !S.watch && state === "live" ? "<span>Your game</span>" : "";
+      if (state === "live") chip = '<button class="m-chip m-rc-chip" type="button" data-watch="' + a + "," + b + '">Watch ►</button>';
     }
     const side = (t, k) => '<div class="m-side tc-f' + (k + 1) + (r ? (won[k] ? " m-won" : won[1 - k] ? " m-lost" : "") : "") + '">' + face(t) +
       '<span class="m-nm">' + esc(name(t)) + (won[k] ? '<span class="m-win">W</span>' : "") + "<small>" + esc(recOf(t)) + "</small></span>" +
-      '<span class="m-pt">' + (pts[k] === null ? "–" : state === "upcoming" ? "~" + n0(pts[k]) : n0(pts[k])) + (small[k] ? "<small>" + esc(small[k]) + "</small>" : "") + "</span></div>";
-    const label = name(a) + " " + (pts[0] === null ? "" : n0(pts[0])) + ", " + name(b) + " " + (pts[1] === null ? "" : n0(pts[1])) +
+      '<span class="m-pt">' + (big ? big[k] : pts[k] === null ? "–" : n0(pts[k])) + (small[k] ? "<small>" + esc(small[k]) + "</small>" : "") + "</span></div>";
+    const label = name(a) + " " + (pts[0] === null ? "" : n0(pts[0])) + ", " + name(b) + " " + (pts[1] === null ? "" : n0(pts[1])) + (big ? " projected" : "") +
       (p === null ? "" : "; " + name(a) + " " + pct(p) + (r ? " before the week" : " to win"));
     return '<li class="m-mu' + (me ? " tc-me" : "") + '" style="--i:' + i + '"><button class="m-mu-tap" type="button" data-match="' + [n, a, b] + '" aria-label="' + esc(label) +
-      '. See both teams\' players" aria-haspopup="dialog"></button>' + side(a, 0) + side(b, 1) + meter(p) +
-      '<div class="m-mu-foot">' + (foot || "<span></span>") + '<span class="m-go">Players ►</span>' + chip + "</div></li>";
+      '. See both teams\' players" aria-haspopup="dialog"></button>' + side(a, 0) + side(b, 1) +
+      (big ? '<div class="m-mu-odds">' + meter(p) + '<span class="m-go" aria-hidden="true">►</span></div>' : meter(p, state === "live" ? "Win chance" : r ? "Before the week" : "Last odds") +
+      '<div class="m-mu-foot">' + (foot || "<span></span>") + '<span class="m-go">Players ►</span>' + chip + "</div>") + "</li>";
+  }
+
+  // ---- by person: every week of one team's season, the ones still to play first
+  function oddsBox(x, unit) {                    // a week's odds, in a box as red as a loss or as teal as a win is likely; once it's played, how it went too
+    const p = x.p, k = p === null ? 0 : Math.max(0, Math.abs(p - 0.5) - 0.05) / 0.45, num = p === null ? "–" : pct(p).replace("%", unit);
+    if (x.res) return ['class="m-od m-od-done"', '<b><i class="m-od-' + x.res.toLowerCase() + '">' + x.res + "</i>" + num + "</b>"];
+    return ['class="m-od' + (k ? (p > 0.5 ? " m-od-up" : " m-od-dn") : "") + '" style="--k:' + k.toFixed(2) + '"', "<b>" + num + "</b>"];
+  }
+
+  function seasonRow(t, x) {
+    const w = weekNo(x.n), state = weekState(w), [box, num] = oddsBox(x, "%");
+    const sub = x.res ? { W: "Won ", L: "Lost ", T: "Tied " }[x.res] + n0(x.pts[0]) + "–" + n0(x.pts[1]) :
+      state === "upcoming" ? recOf(x.opp) + " · #" + rankOf(x.opp) : n0(soFar(x.n, t)) + "–" + n0(soFar(x.n, x.opp)) + (state === "live" ? " so far" : " · final soon");
+    return '<li><button class="m-sea" type="button" data-match="' + [x.n, t, x.opp] + '" data-walk="' + t + '" aria-haspopup="dialog"><span class="m-wk">Wk ' + x.n + "<small>" +
+      (state === "live" ? '<i class="m-on">Now</i>' : md(w.start)) + "</small></span>" + face(x.opp) + '<span class="m-vs">vs ' + esc(name(x.opp)) + "<small>" + esc(sub) + "</small></span><span " + box + ">" + num + "</span></button></li>";
+  }
+
+  function personView(t) {
+    const all = P.season(S.snap, t).filter((x) => x.opp !== null), ahead = all.filter((x) => !x.res), done = all.filter((x) => x.res).reverse();
+    const fc = (S.snap.forecast || []).find((r) => r.team_id === t), fav = ahead.filter((x) => x.p > 0.5).length;
+    const list = (h, b, xs) => (xs.length ? '<div class="m-h"><span>' + h + "</span><b>" + b + '</b></div><ol class="m-sched">' + xs.map((x) => seasonRow(t, x)).join("") + "</ol>" : "");
+    return '<div class="m-who' + (t === S.team ? " tc-me" : "") + '"><span class="m-who-me">' + player(t, "happy") + "</span><div><b>" + esc(name(t)) + "</b><p>#" + rankOf(t) + " · " + esc(recOf(t)) +
+      (fc ? " · " + fmt1(fc.exp_wins) + " wins projected" : "") + "</p>" + (ahead.length ? "<p>" + (ahead.length > 1 ? "Favored in " + fav + " of the " + ahead.length + " weeks left" : (fav ? "Favored" : "Not favored") + " in the last week") + "</p>" : "") + "</div></div>" +
+      list("Still to play", "Win chance", ahead) + list("Played", t === S.team ? "Chance you had" : "Chance they had", done) + '<p class="m-legend">From this morning\'s update. Tap a week to see both teams\' players.</p>';
+  }
+
+  // ---- everyone: a row a person, a column a week
+  function gridView() {
+    const brief = P.briefs(S.snap.teams);
+    const head = S.snap.weeks.map((w) => '<th scope="col"' + (weekState(w) === "live" ? ' class="m-og-now"' : "") + '><button type="button" data-week="' + w.number + '" aria-label="Week ' + w.number + ", " + esc(span(w)) +
+      ': its matchups">' + w.number + "<small>" + starts(w) + "</small></button></th>").join("");
+    const cell = (t, x) => {
+      if (x.opp === null) return "<td></td>";
+      const [box, num] = oddsBox(x, ""), had = x.p === null ? "" : pct(x.p);
+      return '<td><button type="button" ' + box + ' data-match="' + [x.n, t, x.opp] + '" data-walk="' + t + '" aria-haspopup="dialog" aria-label="' + esc("Week " + x.n + ": " + name(t) + " " +
+        (x.res ? { W: "beat ", L: "lost to ", T: "tied " }[x.res] + name(x.opp) + (had ? ", had " + had : "") : had + " to beat " + name(x.opp))) + '">' + num + "<small>" + esc(brief[x.opp]) + "</small></button></td>";
+    };
+    const rows = people().map((t) => "<tr" + (t === S.team ? ' class="tc-me"' : "") + '><th scope="row"><button type="button" data-who="' + t + '" aria-label="' + esc(name(t)) + ': every week">' + soft(name(t)) +
+      "</button></th>" + P.season(S.snap, t).map((x) => cell(t, x)).join("") + "</tr>").join("");
+    const key = [0.02, 0.25, 0.5, 0.75, 0.98].map((p) => "<i " + oddsBox({ p, res: "" }, "")[0] + "></i>").join("");
+    return '<div class="m-h"><span>Win chance, every week</span><b>◄ Swipe ►</b></div><div class="m-og" id="sc-grid" tabindex="-1"><table aria-label="Everyone\'s win chance, week by week"><thead><tr><th scope="col">Win %</th>' + head +
+      "</tr></thead><tbody>" + rows + '</tbody></table></div><div class="m-od-key" aria-hidden="true"><span>Likely loss</span>' + key + "<span>Likely win</span></div>" +
+      '<p class="m-legend">Each box is the team\'s chance to win that week, over who it plays. <b>W</b> and <b>L</b>: already played, with the chance the team had. ' +
+      "Tap a box for both teams' players, a name for that person's season, or a week for its matchups.</p>";
   }
 
   // ---- a matchup, opened: both teams' players side by side, straight from ESPN. A week that's on has three views: everyone by
@@ -481,31 +572,43 @@
   const VIEWS = { live: [["week", "This week"], ["today", "Today"], ["season", "Season avg"]], final: [["week", "Points"]], upcoming: [["season", "Season avg"]] };
   const GROUPS = { start: "Starting", bench: "Bench", ir: "Injured reserve" };
 
-  function openMatch(key) {                      // key: "week,team,team"
-    const [n, x, y] = key.split(",").map(Number), [a, b] = y === S.team ? [y, x] : [x, y];    // your team on the left, as in the list
-    const state = weekState(weekNo(n)), el = $("#match");
-    const view = state === "live" && !soFar(n, a) && !soFar(n, b) ? "season" : VIEWS[state][0][0];      // (no points yet: the averages say more)
-    S.match = { key, n, a, b, state, view, points: null, season: null, err: "", html: {} };
+  function openMatch(key, who, last) {           // key: "week,left,right"; who: the person whose weeks ◄ ► go through (none: the week's games); last: the matchup it came from
+    const [n, a, b] = key.split(",").map(Number), state = weekState(weekNo(n)), el = $("#match");
+    const pick = last ? last.pick : "", view = VIEWS[state].some(([k]) => k === pick) ? pick :      // the view you picked, while you step through
+      state === "live" && !soFar(n, a) && !soFar(n, b) ? "season" : VIEWS[state][0][0];      // (no points yet: the averages say more)
+    S.match = { key, first: last ? last.first : key, n, a, b, who: who || null, state, view, pick, points: null, season: null, err: "", html: {} };
     $("#match-title").textContent = "Week " + n + " · Head to head";
     el.hidden = false;
     document.documentElement.classList.add("m-lock");
     $("#match-body").innerHTML = '<div class="m-show-body m-mt"><div id="mt-head"></div><div id="mt-odds"></div><div id="mt-players"></div></div>';
     paintMatch();
     $(".m-show-card", el).scrollTop = 0;
-    $(".m-show-card", el).focus();
-    sfx("open");
+    if (!last) { $(".m-show-card", el).focus(); sfx("open"); }
     loadMatch();
+  }
+
+  function walk(M) {                             // the matchups ◄ ► step through, in order, and where this one is
+    const keys = (M.who === null ? weekPairs(M.n).map(([a, b]) => [M.n, a, b]) : P.season(S.snap, M.who).filter((x) => x.opp !== null).map((x) => [x.n, M.who, x.opp])).map(String);
+    return { keys, i: keys.indexOf(M.key) };
+  }
+
+  function stepMatch(by) {
+    const M = S.match, { keys, i } = walk(M), key = keys[i + by];
+    if (i < 0 || !key) return;
+    sfx("tick", { up: by > 0 });
+    openMatch(key, M.who, M);
+    ($('#match-body [data-mstep="' + by + '"]:not(:disabled)') || $("#match .m-show-card")).focus({ preventScroll: true });
   }
 
   function closeMatch(quiet) {
     const el = $("#match");
     if (el.hidden) return false;
-    const from = $('[data-match="' + S.match.key + '"]');
+    const { key, first } = S.match, at = (k) => $("#panel-" + S.tab + ' [data-match="' + k + '"]'), from = at(key) || at(first);
     el.hidden = true;
     S.match = null;
     $("#match-body").innerHTML = "";
     unlock();
-    if (from) from.focus({ preventScroll: true });
+    if (from) { from.focus({ preventScroll: true }); if (key !== first) from.scrollIntoView({ block: "nearest", inline: "nearest" }); }   // back where you got to
     if (!quiet) sfx("close");
     return true;
   }
@@ -537,7 +640,8 @@
   function paintMatch() {                        // only the parts that changed are drawn again (so the odds bar fills up once)
     const M = S.match;
     if (!M) return;
-    const d = M.view === "season" ? M.season : M.points, m = scoreInfo(M.n, M.a, M.b), on = document.activeElement, held = on && on.dataset ? on.dataset.mview : "";
+    const d = M.view === "season" ? M.season : M.points, m = scoreInfo(M.n, M.a, M.b), on = document.activeElement, at = on && on.dataset ? on.dataset : {};
+    const held = at.mview ? '[data-mview="' + at.mview + '"]' : at.mstep ? '[data-mstep="' + at.mstep + '"]' : "";
     const put = (id, html) => { if (M.html[id] !== html) { M.html[id] = html; $(id).innerHTML = html; } };
     const seg = VIEWS[M.state].length < 2 ? "" : '<div class="m-seg" role="group" aria-label="What to compare">' + VIEWS[M.state].map(([k, t]) =>
       '<button type="button" data-mview="' + k + '" aria-pressed="' + (M.view === k) + '">' + t + "</button>").join("") + "</div>";
@@ -549,7 +653,7 @@
       '<div class="m-empty"><p>' + (M.err ? esc(M.err) : "Reading both teams from ESPN…") + "</p>" + (M.err ? '<button class="m-btn" type="button" data-act="match-again">Try again</button>' : "") + "</div>") +
       (M.state === "live" ? '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-watch="' + M.a + "," + M.b + '">Watch ' + (M.a === S.team ? "your" : "this") + " game ►</button></div>" :
         M.state === "final" && recapOf(M.n, M.a) ? '<div class="m-row-btns m-share-row"><button class="m-btn m-btn-hi" type="button" data-recap="' + M.n + "," + M.a + '">Watch the recap ►</button></div>' : ""));
-    if (held) { const b = $('#match-body [data-mview="' + held + '"]'); if (b) b.focus({ preventScroll: true }); }
+    if (held) { const b = $("#match-body " + held); if (b && b !== document.activeElement) b.focus({ preventScroll: true }); }
   }
 
   function matchHead(M, m) {                     // the two teams and the score
@@ -558,7 +662,12 @@
     const side = (t, k) => '<div class="m-mt-side tc-f' + (k + 1) + (final && m.won[1 - k] ? " m-lost" : "") + '"><span class="m-mt-me">' +
       player(t, final ? (m.won[k] ? "grin" : m.won[1 - k] ? "sad" : "ready") : "ready") + "</span><b>" + esc(name(t)) + "</b><small>" + esc(recOf(t)) + "</small>" +
       '<span class="m-mt-pts">' + (m.pts[k] === null ? "–" : (m.proj ? "~" : "") + n0(m.pts[k])) + (m.won[k] ? '<span class="m-win">W</span>' : "") + "</span></div>";
-    return '<p class="m-mt-when">' + (M.state === "live" && S.air ? '<span class="tc-live">● Live</span> · ' : "") + esc(m.when) + (m.proj ? " · projected" : "") + "</p>" +
+    const { keys, i } = walk(M), step = (by) => {
+      const k = i < 0 ? "" : keys[i + by], wk = k && M.who !== null ? "Wk " + k.split(",")[0] : "";
+      return '<button class="m-chip" type="button" data-mstep="' + by + '" aria-label="' + (by < 0 ? "Previous " : "Next ") + (M.who === null ? "game" : "week") + '"' + (k ? "" : " disabled") + ">" + (by < 0 ? "◄ " + wk : wk + " ►") + "</button>";
+    };
+    return '<div class="m-mt-top">' + step(-1) + '<p class="m-mt-when">' + (m.proj ? "Projected" : M.state === "live" && S.air ? '<span class="tc-live">● Live</span> · ' + esc(m.when.replace(/ of .*/, "")) : esc(m.when)) +
+      "<small>" + (M.who === null && i >= 0 ? "Game " + (i + 1) + " of " + keys.length : esc(span(weekNo(M.n)))) + "</small></p>" + step(1) + "</div>" +
       '<div class="m-mt-head">' + side(M.a, 0) + '<span class="m-mt-vs" aria-hidden="true">VS</span>' + side(M.b, 1) + "</div>";
   }
 
@@ -613,12 +722,12 @@
 
   // ------------------------------------------------------------------------------------------ Table
   function renderTable() {
-    const el = $("#panel-table"), v = S.table;
+    const el = $("#panel-table"), v = S.table, whoTap = (t) => '<button class="m-row-tap" type="button" data-who="' + t + '" aria-label="' + esc(name(t)) + ': the odds of every week"></button>';
     const seg = '<div class="m-seg" role="group" aria-label="Table">' + [["standings", "Standings"], ["forecast", "Forecast"]].map(([k, t]) =>
       '<button type="button" data-table="' + k + '" aria-pressed="' + (v === k) + '">' + t + "</button>").join("") + "</div>";
     let body;
     if (v === "standings") {
-      const rows = S.snap.standings.map((r) => '<div class="m-row m-st' + (r.team_id === S.team ? " tc-me" : "") + '"><span class="m-rk">' + r.rank + "</span>" + face(r.team_id) +
+      const rows = S.snap.standings.map((r) => '<div class="m-row m-st' + (r.team_id === S.team ? " tc-me" : "") + '">' + whoTap(r.team_id) + '<span class="m-rk">' + r.rank + "</span>" + face(r.team_id) +
         '<span class="m-nm">' + esc(name(r.team_id)) + "<small>" + n0(r.points_for) + " pts</small></span>" +
         '<span class="m-num m-big">' + esc(r.record) + "<small>exp " + esc(r.exp_record) + "</small></span>" +
         '<span class="m-num ' + (r.vs_expected > 0.4 ? "tc-good" : r.vs_expected < -0.4 ? "tc-bad" : "") + '">' + (r.vs_expected > 0 ? "+" : r.vs_expected < 0 ? "−" : "") +
@@ -627,7 +736,7 @@
         '<span class="m-num">+/−</span></div>' + rows + "</div>" +
         '<p class="m-legend"><b>Exp</b> is the record each team was expected to have, from its win chance before every week. <b>+/−</b> is wins above or below it: luck, good or bad.</p>';
     } else {
-      const rows = S.snap.forecast.map((r) => '<div class="m-row m-fc' + (r.team_id === S.team ? " tc-me" : "") + '"><span class="m-rk">' + r.rank + "</span>" + face(r.team_id) +
+      const rows = S.snap.forecast.map((r) => '<div class="m-row m-fc' + (r.team_id === S.team ? " tc-me" : "") + '">' + whoTap(r.team_id) + '<span class="m-rk">' + r.rank + "</span>" + face(r.team_id) +
         '<span class="m-nm">' + esc(name(r.team_id)) + "<small>now " + esc(r.record) + "</small></span>" +
         '<span class="m-num m-big">' + fmt1(r.exp_wins) + "<small>" + n0(r.wins_p10) + "–" + n0(r.wins_p90) + "</small></span>" +
         '<span class="m-num">' + pct(r.p_first) + '</span><span class="m-num">' + pct(r.p_last) + "</span></div>").join("");
@@ -636,7 +745,7 @@
         '<p class="m-legend"><b>Wins</b>: the final win total the season simulations average (most land in the small range). <b>1st</b> and <b>Last</b>: how often a team finished there.</p>' +
         (S.snap.last_place ? '<div class="m-poop">' + esc(S.snap.last_place) + "</div>" : "");
     }
-    el.innerHTML = seg + body + shareRow("table:" + v, v === "forecast" ? "Share the forecast" : "Share the standings");
+    el.innerHTML = seg + body + '<p class="m-legend">Tap a team for its whole season, with the odds of every week.</p>' + shareRow("table:" + v, v === "forecast" ? "Share the forecast" : "Share the standings");
   }
 
   // ------------------------------------------------------------------------------------------ Heat check
@@ -2529,10 +2638,9 @@
 
   function weekCard(n) {                         // the week's scoreboard: every game, your own first
     const w = weekNo(n), st = w ? weekState(w) : "final";
-    const ms = pairsOf(n).filter((x) => x[0] != null && x[1] != null).map(([a, b]) => (b === S.team ? scoreInfo(n, b, a) : scoreInfo(n, a, b)))
-      .sort((x, y) => (y.a === S.team ? 1 : 0) - (x.a === S.team ? 1 : 0));
+    const ms = weekPairs(n).map(([a, b]) => scoreInfo(n, a, b));
     const { cv, g } = cFrame("Week " + n + (ms[0] && ms[0].when ? " · " + ms[0].when : ""));
-    cTxtS(g, st === "upcoming" ? "THIS WEEK'S GAMES" : st === "final" ? "FINAL SCORES" : "SCORES", CARD / 2, 206, 40, CK.hi, "center");
+    cTxtS(g, st === "upcoming" ? "THE ODDS" : st === "final" ? "FINAL SCORES" : "SCORES", CARD / 2, 206, 40, CK.hi, "center");
     const top = 236, rh = Math.min(120, Math.floor((CARD - 130 - top) / Math.max(1, ms.length)));
     ms.forEach((m, i) => {
       const y = top + i * rh, h = rh - 18, mine = S.team !== null && m.a === S.team, s = Math.max(2, Math.min(5, Math.floor((h - 12) / 17)));
@@ -2687,8 +2795,8 @@
                draw: () => scoreCard(m) };
     }
     if (kind === "week") {
-      const n = +x || curWeek().number, w = weekNo(n), st = w ? weekState(w) : "final";
-      return { title: "Share the scores", what, alt: "Week " + n + " scores in " + L, name: file("week-" + n + "-scores"), url: HOME + "#scores-" + n,
+      const n = +x || curWeek().number, w = weekNo(n), st = w ? weekState(w) : "final", it = st === "upcoming" ? "odds" : "scores";
+      return { title: "Share the " + it, what, alt: "Week " + n + " " + it + " in " + L, name: file("week-" + n + "-" + it), url: HOME + "#scores-" + n,
                text: "Week " + n + (st === "final" ? ", the final scores" : st === "live" ? ", the scores so far" : ", the games and the odds") + " in " + L + (/[!?.]$/.test(L) ? " " : ". ") +
                      "See every game and make fantasy more fun:",
                draw: () => weekCard(n) };
@@ -2911,7 +3019,7 @@
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* the link stays: fine */ }
     closeMatch(true);
     TEAM.close(true);
-    const go = (tab) => { S.dirty[tab] = true; show(tab); };    // drawn afresh: the week or the game may have changed
+    const go = (tab) => { S.dirty[tab] = true; if (tab === "scores") S.sview = "week"; show(tab); };    // drawn afresh: the week or the game may have changed
     const weekOf = (n) => (weekNo(n) ? n : null);
     let m;
     if ((m = h.match(/^watch-(\d+)-(\d+)-(\d+)$/))) {
@@ -3189,6 +3297,7 @@
         S.watching = t.dataset.team === "none";
         S.team = S.watching ? null : +t.dataset.team;
         S.watch = null;
+        S.who = null;
         S.tryOn = null;
         S.confirm = null;
         store.set("team", S.watching ? "none" : S.team);
@@ -3209,7 +3318,9 @@
       if (t.dataset.friend) { openFriend(t.dataset.friend); return; }
       if (t.dataset.fyes || t.dataset.fno) { answerFriend(t.dataset.fyes || t.dataset.fno, !!t.dataset.fyes); return; }
       if (t.dataset.xteam && S.login) { sfx("tap"); linkStart(+t.dataset.xteam, S.login.league); return; }
-      if (t.dataset.week) { sfx("tick", { up: +t.dataset.week > (S.week || curWeek().number) }); S.week = +t.dataset.week; renderScores(); return; }
+      if (t.dataset.week) { sfx("tick", { up: +t.dataset.week > weekNow() }); goScores({ sview: "week", week: +t.dataset.week }); return; }
+      if (t.dataset.who) { sfx("tick", { up: people().indexOf(+t.dataset.who) > people().indexOf(whoNow()) }); goScores({ sview: "person", who: +t.dataset.who }); return; }
+      if (t.dataset.sview) { sfx("tap"); goScores({ sview: t.dataset.sview }); return; }
       if (t.dataset.cat) { sfx("tick"); S.cat = t.dataset.cat; S.tryOn = null; S.confirm = null; renderShop(); return; }
       if (t.dataset.item) { tapItem(t.dataset.item); return; }
       if (t.dataset.off) { takeOff(t.dataset.off); return; }
@@ -3223,8 +3334,9 @@
       if (t.dataset.dxslot) { dxSlot(+t.dataset.dxslot, false); return; }
       if (t.dataset.dxclear) { dxSlot(+t.dataset.dxclear, true); return; }
       if (t.dataset.fit) { wearFit(+t.dataset.fit); return; }
-      if (t.dataset.match) { openMatch(t.dataset.match); return; }
-      if (t.dataset.mview && S.match) { sfx("tick"); Object.assign(S.match, { view: t.dataset.mview, err: "" }); paintMatch(); loadMatch(); return; }
+      if (t.dataset.match) { openMatch(t.dataset.match, +t.dataset.walk || null); return; }
+      if (t.dataset.mstep && S.match) { stepMatch(+t.dataset.mstep); return; }
+      if (t.dataset.mview && S.match) { sfx("tick"); Object.assign(S.match, { view: t.dataset.mview, pick: t.dataset.mview, err: "" }); paintMatch(); loadMatch(); return; }
       if (t.dataset.recap) { const [wk, tm] = t.dataset.recap.split(",").map(Number); closeMatch(true); openRecap(wk, tm); return; }
       if (t.dataset.trade) { openTrade(t.dataset.trade); return; }
       if (t.dataset.replay) { replayTrade(t); return; }
