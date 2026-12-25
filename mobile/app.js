@@ -457,7 +457,7 @@
     if (put("#sc-body", v === "week" ? weekView(on) : v === "person" ? personView(on) : gridView())) {
       const back = key && $('[data-match="' + key + '"]', body), g = $("#sc-grid");
       if (back) back.focus({ preventScroll: true });
-      if (g) g.scrollLeft = S.gridX === null ? $$("thead th", g)[S.snap.weeks.indexOf(curWeek()) + 1].offsetLeft - $("th", g).offsetWidth - 2 : S.gridX;   // this week first, beside the names (2: the gap between boxes)
+      if (g) g.scrollLeft = S.gridX === null ? $$("thead th", g)[S.snap.weeks.indexOf(curWeek()) + 1].offsetLeft - $("th", g).offsetWidth - 1 : S.gridX;   // this week first, beside the names (the 2 px gap between boxes, less the 1 under the frame)
     }
     if (v === "week" && espnInfo() && !S.scores[on] && weekState(weekNo(on)) === "final" && !(S.snap.results[String(on)] || []).length) {
       refreshScores(on).then(() => { if (S.sc.at === at) renderScores(); }).catch(() => { /* the morning update has it */ });   // over, but not in the snapshot yet
