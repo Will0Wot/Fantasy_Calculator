@@ -328,7 +328,8 @@ def test_the_scores_tab_shows_a_week_a_person_or_everyone(site):
     css = (out / "app.css").read_text(encoding="utf-8")
     strip = css.split(".m-strip {")[1].split("}")[0]
     assert "position: sticky" in strip and "overflow-x: auto" in strip                    # the weeks stay in reach
-    assert "position: sticky; left: 0" in css.split(".m-og tr > :first-child {")[1].split("}")[0]      # and so do the names
+    names = css.split(".m-og tr > :first-child {")[1].split("}")[0]
+    assert "position: sticky; left: -1px" in names                                        # and so do the names, a pixel under the frame so no box shows beside them
     assert ".m-sea {" in css and ".m-od-up {" in css and ".m-od-dn {" in css and ".m-row-tap {" in css
 
 
