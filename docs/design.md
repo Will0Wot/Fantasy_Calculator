@@ -168,7 +168,8 @@ from the website's own pieces, so the two can't drift apart: the stylesheet is `
 same seeds (the snapshot's `app` section).
 
 - **Layout.** A scoreboard-black top bar (always dark, so the status bar's white text reads on it) with the
-  league, the week and the day; seven tabs at the bottom (Game, Team, Scores, Table, Heat, Shop, Locker), each a 9×9
+  league, the week and the day (on a phone the day has a line of its own under the buttons, so "● Live" fits
+  too); seven tabs at the bottom (Game, Team, Scores, Table, Heat, Shop, Locker), each a 9×9
   pixel picture that crackles with the same electric animation as the website's tabs when tapped. On a phone each tab is
   as wide as its word, with the rest shared out. Both bars pad themselves with the screen's safe areas (the notch, the
   home bar). One column on a phone, two from 700px.

@@ -283,6 +283,19 @@ process.stdout.write(JSON.stringify({ all: I.snap.team_ids.map((t) => P.season(I
 
 
 @needs_node
+def test_the_day_is_never_cut_off_in_a_phones_top_bar(site):
+    out, _ = site
+    css = (out / "app.css").read_text(encoding="utf-8")
+    phone = css.split("@media (max-width: 599px) {")[1].split("\n}")[0]
+    rule = lambda sel: phone.split(sel + " {")[1].split("}")[0]                             # noqa: E731
+    px = lambda text, prop: int(re.search(prop + r": (?:calc\(var\(--m-top\) \+ )?(-?\d+)px", text)[1])     # noqa: E731
+    top, sub = rule("  .m-top"), rule("  .m-sub")
+    assert "flex-wrap: wrap" in top and "flex: 0 0 100%" in sub                           # "Week 10 · Day 4 of 7 · ● Live" has the bar's whole width
+    height = px(top, "padding-top") + 44 + px(sub, "margin-top") + px(sub, "line-height") + px(top, "padding-bottom") + 3
+    assert px(phone, "--m-bar") == height                                                 # where the Scores tab's weeks stick: right under the bar
+    assert px(rule("  .m-top .m-acct-lv"), "bottom") >= -px(sub, "margin-top")            # signed in, your level doesn't sit on "● Live"
+
+
 def test_a_persons_every_week_with_the_odds(snap_file):
     """plays.js: one team's season as the Scores tab lists it, and the short names in the grid of everyone's odds."""
     snap = json.loads(snap_file.read_text(encoding="utf-8"))
