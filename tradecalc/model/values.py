@@ -15,8 +15,9 @@ import pandas as pd
 from tradecalc.ingest import adp as adp_mod
 from tradecalc.ingest import nba
 from tradecalc.ingest.league import LeagueData, Player
-from tradecalc.model.availability import (OUT_STATUSES, Availability, availability, calibrated_rate,
-                                          final_days, games_played_rate)
+from tradecalc.model.availability import (OUT_STATUSES, Availability, Comeback, absences, availability,
+                                          calibrated_rate, counted_games, expected_back, final_days,
+                                          games_played_rate)
 from tradecalc.model.blend import blend_minutes
 from tradecalc.model.injury import (InjuryView, injury_view, load_profiles, log_current_injuries,
                                     logged_history, long_absences, manual_history)
@@ -52,10 +53,16 @@ class PlayerState:
     last_fppg: float = float("nan")  # track record: last season's FPPG and games (the season before
     last_games: int = 0              # if he barely played last season)
     last_season: str = ""
+    comeback: Comeback | None = None  # out now, or not long back: he starts below his usual level
+
+    def comeback_on(self, d) -> float:
+        """Share of his usual points on day d: under 1 for a while after an absence."""
+        return self.comeback.factor(d) if self.comeback is not None else 1.0
 
     def mu_on(self, d) -> float:
         """Projected fantasy points if he plays on date d (that game's projection, else his average)."""
-        return self.mu_by_date.get(d, self.mu)
+        x = self.mu_by_date.get(d)
+        return x if x is not None else self.mu * self.comeback_on(d)
 
 
 @dataclass
@@ -136,6 +143,8 @@ class LeagueState:
 
 
 LONG_ABSENCE_DAYS = 14   # out at least this much longer: valued on his record before the injury
+MIN_ABSENCE = 3          # games missed in a row before a return counts as coming back from an absence
+ROTATION_MINUTES = 20.0  # a player with these minutes who keeps missing games is hurt; below it, a coach's choice
 
 
 def _season_before(season: str) -> str:
@@ -168,6 +177,29 @@ def _long_absence(s: tuple, view: InjuryView, today: date) -> bool:
     if games_out is not None:
         return games_out >= 7
     return (view.typical_days or 0) >= LONG_ABSENCE_DAYS
+
+
+def _absence(status: str, return_date: date | None, view: InjuryView, away: tuple, mins: float | None, today: date,
+             ic, missed_by, back_on: date | None = None) -> tuple[Comeback | None, int, int]:
+    """(his return from an absence, team games he'll still miss before it, the longest absence his
+    games-played rate counts this season) for a player who is out, about to return, or not long back.
+    `away`: absences() so far; `missed_by(day)`: games in a row he'll have missed by then; `back_on`: the
+    day of his first game back when he's out for a set number of games (injury overrides)."""
+    ended, now = away
+    longest = max((n for n, _ in ended), default=0)
+    if status == "OUT_FOR_SEASON":
+        return None, 0, longest
+    if status in OUT_STATUSES:
+        due = return_date or today + timedelta(days=view.typical_days or 0)
+        back = back_on or expected_back(today, due, ic.window)
+        missed = missed_by(back)
+        return Comeback(back, missed), missed - now, max(longest, missed)
+    if (mins or 0) >= ROTATION_MINUTES:              # else he's out of the rotation, not hurt
+        longest = max(longest, now)
+    if now >= MIN_ABSENCE:                           # cleared (or day-to-day), hasn't played yet
+        return Comeback(max(return_date or today, today), now), 0, longest
+    recent = min((Comeback(d, n) for n, d in ended), key=lambda c: c.factor(today), default=None)
+    return (recent if recent is not None and recent.factor(today) < 0.995 else None), 0, longest
 
 
 def _record_fppg(prev_logs: pd.DataFrame, prev2_logs: pd.DataFrame, scoring, min_games: int = 20) -> pd.Series:
@@ -267,6 +299,23 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
             for p in league.players.values() if p.projection.get("GP")}
     ptab = prior_table(adp_mod.load_adp(cfg.path(cfg["data"]["adp_csv"])), curve, proj)
 
+    # --- this season so far: each team's game days, each player's games and his absences.
+    team_days: dict[str, list[date]] = {}
+    for d, teams in sorted(cal.games_by_day.items()):
+        for t_ in teams:
+            team_days.setdefault(t_, []).append(d)
+    _played = (cur_logs[cur_logs["min"] > 0].assign(key=lambda d_: d_.player_name.map(norm_name))
+               if len(cur_logs) else pd.DataFrame(columns=["key", "game_date"]))
+    cur_apps = _played.groupby("key").size().to_dict()
+    played_on = {k: {date.fromisoformat(str(x)[:10]) for x in g} for k, g in _played.groupby("key")["game_date"]}
+    away = {p.espn_id: absences(played_on.get(norm_name(p.name), ()),
+                                [d for d in team_days.get(p.pro_team, ()) if d < today])
+            for p in league.players.values()}            # (absences that ended, games missed in a row now)
+
+    def missed_by(p, back: date) -> int:
+        """Team games in a row he'll have missed when he plays again on `back`."""
+        return away[p.espn_id][1] + sum(today <= d < back for d in team_days.get(p.pro_team, ()))
+
     # --- injuries: current report + history -> per-player view (model/injury.py).
     prev_logs_raw = nba.game_logs(conn, lg["prev_nba_season"])
     report = {i.espn_id: i for i in injuries if i.espn_id is not None}
@@ -282,7 +331,8 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
         if not hist and key in absent:
             hist.append(HistoryEntry("long_absence", None, f"game logs: missed {absent[key]} straight"))
         views[p.espn_id] = injury_view(p, report.get(p.espn_id) or report_by_name.get(key), hist, ic,
-                                       today, cal.first_day)
+                                       today, cal.first_day, missed_by=lambda back, p=p: missed_by(p, back),
+                                       longest=max((n for n, _ in away[p.espn_id][0]), default=0))
     overrides = load_injury_overrides(cfg.path(cfg["data"].get("injury_overrides_csv", "data/injury_overrides.csv")))
     statuses = {p.espn_id: _status(p, report.get(p.espn_id) or report_by_name.get(norm_name(p.name)),
                                    views[p.espn_id], overrides.get(norm_name(p.name)))
@@ -340,21 +390,10 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
     gp = games_played_rate([l for l in (prev2_logs, prev_logs) if len(l)], excluded=excluded)
     gp_by_name = {norm_name(n): gp.get(pid) for pid, n in zip(names["player_id"], names["player_name"])}
 
-    team_games: dict[str, list[date]] = {}
-    for d, teams in sorted(cal.games_by_day.items()):
-        if d >= today:
-            for t in teams:
-                team_games.setdefault(t, []).append(d)
+    team_games = {t: [d for d in ds if d >= today] for t, ds in team_days.items()}
+    team_games = {t: ds for t, ds in team_games.items() if ds}
     team_game_index = {t: {d: j for j, d in enumerate(ds)} for t, ds in team_games.items()}
-    # this season so far: team games played and each player's appearances (for availability)
-    team_played = {}
-    for d, teams in cal.games_by_day.items():
-        if d < today:
-            for t_ in teams:
-                team_played[t_] = team_played.get(t_, 0) + 1
-    _played = (cur_logs[cur_logs["min"] > 0].assign(key=lambda d_: d_.player_name.map(norm_name))
-               if len(cur_logs) else pd.DataFrame(columns=["key", "game_date"]))
-    cur_apps = _played.groupby("key").size().to_dict()
+    team_played = {t: sum(d < today for d in ds) for t, ds in team_days.items()}
     game_days = [d for d, teams in cal.games_by_day.items() if teams]
     last_days = final_days(max(game_days)) if game_days else None
 
@@ -363,16 +402,22 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
         key = norm_name(p.name)
         view = views[p.espn_id]
         status, games_out, return_date = statuses[p.espn_id]
+        mins = None                                      # expected minutes: engine projection, else ESPN's
+        if minutes_proj is not None and key in minutes_proj.index:
+            mins = float(minutes_proj.loc[[key], "minutes"].iloc[0])
+        elif (p.projection or {}).get("MIN"):
+            mins = float(p.projection["MIN"])
+        js = team_games.get(p.pro_team, [])
+        misses = games_out if games_out is not None or return_date or view.typical_days else m["out_default_games"]
+        comeback, ahead, longest = _absence(status, return_date, view, away[p.espn_id], mins, today, ic,
+                                            lambda back, p=p: missed_by(p, back),
+                                            back_on=js[misses] if misses is not None and misses < len(js) else None)
         acal = m.get("availability_calibration")
         if acal:
             ng = int(cur_apps.get(key, 0))
             tg = team_played.get(p.pro_team, 0)
-            mins = None                                  # expected minutes: engine projection, else ESPN's
-            if minutes_proj is not None and key in minutes_proj.index:
-                mins = float(minutes_proj.loc[[key], "minutes"].iloc[0])
-            elif (p.projection or {}).get("MIN"):
-                mins = float(p.projection["MIN"])
-            gp_rate = calibrated_rate(gp_by_name.get(key), ng, tg, acal, mins)
+            gp_rate = calibrated_rate(gp_by_name.get(key), ng, counted_games(tg + ahead, longest, ic.long_absence_games),
+                                      acal, mins)
         else:
             gp_rate = gp_by_name.get(key)
         av = availability(status, gp_rate, cap=m["availability_cap"], dtd_prob=m["dtd_availability"],
@@ -392,7 +437,6 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
         sigma = float(shrunk_sigma([mu], [sd], [n], m["k"], m["cv_typical"])[0]) * view.sigma_mult
         if status != "ACTIVE":
             flags.insert(0, status.replace("_", "-").lower())
-        js = team_games.get(p.pro_team, [])
         # Second opinion on games played: blend the model's expected games with ESPN's projected
         # games (scaled to the games left). ESPN's weight starts at 50% and fades to 0 by the
         # middle of the season, as this season's real availability takes over.
@@ -411,11 +455,11 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
                 new_games = sum(av.for_game(j, d) for j, d in enumerate(js))
                 if abs(new_games - model_games) >= 2:
                     flags.append(f"games: model {model_games:.0f}, ESPN {espn_games:.0f} → {new_games:.0f}")
-        ros = sum(av.for_game(j, d) for j, d in enumerate(js)) * mu
+        ros = sum(av.for_game(j, d) * (comeback.factor(d) if comeback else 1.0) for j, d in enumerate(js)) * mu
         players[p.espn_id] = PlayerState(
             p.espn_id, p.name, p.pro_team, tuple(p.positions), p.on_team_id, status, mu, sigma, av,
             n=n, prior=float(prior.get(key, np.nan)), live=lv, role_change=role, ros_value=ros,
-            games_remaining=len(js), flags=flags, injury=view, **track.get(key, {}),
+            games_remaining=len(js), flags=flags, injury=view, comeback=comeback, **track.get(key, {}),
         )
         if minutes_proj is not None and key in minutes_proj.index:
             mrow = minutes_proj.loc[key]

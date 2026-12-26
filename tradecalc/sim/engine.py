@@ -20,6 +20,7 @@ week        fantasy matchup between two rosters: each simulated day, the manager
 """
 from __future__ import annotations
 
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -27,6 +28,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
+from tradecalc.model.availability import OUT_STATUSES
 from tradecalc.model.names import norm_name
 from tradecalc.sim.context import EWMA_ALPHA
 from tradecalc.sim.defense import defender_impacts, estimate_defense
@@ -50,6 +52,22 @@ class World:
     b2b_days: dict[str, set] = field(default_factory=dict)  # team -> dates that are 2nd night of a B2B
     possession: object = None             # sim.possession PossessionModel: when set, games are simulated
                                           # possession by possession (sim/possession/engine.py)
+    comeback: dict = field(default_factory=dict)   # player who is out -> his return (model.availability.Comeback)
+    away: dict[str, date] = field(default_factory=dict)   # out for a while already -> the first day he may play
+
+    def on_day(self, team: str, d: date, avail) -> tuple[list[str], np.ndarray, np.ndarray]:
+        """(a team's rotation, their expected minutes, their chance to play) on day d. A player who has been
+        out for a while isn't part of it until he may be back: his teammates' minutes already reflect his
+        absence. Then he gets his usual minutes, eased in (Comeback). The end of the bench doesn't get into
+        every game (coach_uses) and plays less when the team is healthy (shorten_bench)."""
+        keys = [k for k in self.rotation.get(team, []) if k in self.players.index
+                and not (k in self.away and d < self.away[k])]
+        em = self.players.loc[keys, "exp_min"].to_numpy(dtype=float)
+        p = np.array([avail(k, team, d) for k in keys], dtype=float)
+        p = np.where(p < 1, np.minimum(p, coach_uses(em)), p)              # 1: known to have played (a replay)
+        if self.comeback:
+            em = em * np.array([self.comeback[k].factor(d) if k in self.comeback else 1.0 for k in keys])
+        return keys, shorten_bench(em, p, rotation_minutes(self.params)), p
 
 
 # --- building a world ---------------------------------------------------------------------
@@ -232,18 +250,15 @@ def simulate_games(world: World, games: list[tuple[date, str, str]], avail, n: i
         blow = np.maximum(np.abs(margin) - mp.get("blowout_threshold", 12), 0)
         plays, info = {}, {}
         for t in teams:
-            keys = [k for k in world.rotation.get(t, []) if k in P.index]
-            sub = P.loc[keys]
-            p = np.array([avail(k, t, d) for k in keys])
+            keys, em, p = world.on_day(t, d, avail)
             plays[t] = played_draw(keys, p)
-            info[t] = (keys, sub)
+            info[t] = (keys, P.loc[keys], em)
         for t in teams:
             o = away if t == home else home
-            keys, sub = info[t]
+            keys, sub, em = info[t]
             if not keys:
                 continue
             pl = plays[t]
-            em = sub["exp_min"].to_numpy()
             absent = ~pl
             # usage: share of team expected usage that is absent, per sim and stat
             miss = {}
@@ -254,9 +269,9 @@ def simulate_games(world: World, games: list[tuple[date, str, str]], avail, n: i
                 miss[s] = (absent * wts[None, :]).sum(axis=1) / tot if tot > 0 else np.zeros(n)
             pos = sub["pos"].to_numpy()
             # opponent's absent defenders -> efficiency multiplier
-            okeys, osub = info[o]
+            okeys, _, oem = info[o]
             if okeys:
-                oimp = np.array([world.impact.get(k, 0.0) for k in okeys]) * osub["exp_min"].to_numpy() / 48
+                oimp = np.array([world.impact.get(k, 0.0) for k in okeys]) * oem / 48
                 eff = 1 + ((~plays[o]) * oimp[None, :]).sum(axis=1) / dm.league_drtg
             else:
                 eff = np.ones(n)
@@ -299,9 +314,34 @@ def draw_minutes(em: np.ndarray, pos: np.ndarray, pl: np.ndarray, b2b: bool, blo
         elif em[j] < 20:
             mhat = mhat + mp["blow_bench"] * blow
         M[:, j] = np.clip(rng.normal(mhat, minutes_sd(em[j], mp)), 0, 48) * pl[:, j]
-    target = pr.get("team_minutes", 241.0) * pr.get("rotation_minutes_share", 0.97)
+    target = rotation_minutes(pr)
     tot = M.sum(axis=1, keepdims=True)
     return np.clip(M * np.where(tot > 0, target / np.maximum(tot, 1e-9), 0), 0, 48)
+
+
+def rotation_minutes(params: dict) -> float:
+    """The minutes a team's rotation plays in a game (~234 of 241: the rest is garbage time)."""
+    return params.get("team_minutes", 241.0) * params.get("rotation_minutes_share", 0.97)
+
+
+def coach_uses(exp_min: np.ndarray) -> np.ndarray:
+    """How often a healthy player with these usual minutes gets into the game: a coach leaves the end of his bench
+    out of many. 1 from 17 minutes on. Fitted on four seasons (docs/model_audit.md §13)."""
+    return np.clip(0.36 + 0.0375 * exp_min, 0, 1)
+
+
+def shorten_bench(exp_min: np.ndarray, p: np.ndarray, total: float) -> np.ndarray:
+    """Expected minutes when these players have chance p to play: if the minutes they'd play add up to more than
+    a team has, BENCH_FIRST of the excess comes off the bottom of the rotation. The rest comes off everyone alike
+    (draw_minutes). That gave the closest minutes and fantasy points on four seasons (docs/model_audit.md §13)."""
+    order = np.argsort(-exp_min, kind="stable")
+    m, q = exp_min[order], p[order]
+    share = m * q
+    below = np.cumsum(share[::-1])[::-1] - share
+    cut = np.clip(max(share.sum() - total, 0.0) - below, 0, share)
+    out = np.empty_like(exp_min)
+    out[order] = m - BENCH_FIRST * np.divide(cut, q, out=np.zeros_like(share), where=q > 0)
+    return out
 
 
 def trim_rotation(exp_min: np.ndarray, total: float) -> np.ndarray:
@@ -353,14 +393,17 @@ class MatchupResult:
 
 def fantasy_week(sims: GameSims, rosters: dict[str, list[str]], days: list[date], slots: list[str],
                  elig: dict[str, list[str]], slot_elig: dict, n: int, tie_value: float = 0.5,
-                 names: dict | None = None, teams_of: dict | None = None) -> MatchupResult:
+                 names: dict | None = None, teams_of: dict | None = None, spots: dict | None = None) -> MatchupResult:
     """rosters: label -> player keys. elig: key -> ESPN positions. Daily lineup per simulation:
     best eligible starters among players active that day, ranked by expected FP (manager knows
-    who is active at lock time, not how they will score)."""
+    who is active at lock time, not how they will score). spots: (key, day) -> the chance he still has his
+    roster spot (roster_shares); a simulation that drops him drops him for good."""
     from tradecalc.trade.lineup import best_lineup, eligibility_matrix
 
     totals = {}
     rows = []
+    # the same draw every week, so a player dropped on a day stays dropped
+    draw = {k: np.random.default_rng(zlib.crc32(k.encode())).random(n) for k in {k for k, _ in spots or {}}}
     for label, keys in rosters.items():
         tot = np.zeros(n)
         starts = defaultdict(lambda: np.zeros(n))
@@ -370,7 +413,8 @@ def fantasy_week(sims: GameSims, rosters: dict[str, list[str]], days: list[date]
             idx = [i for i, k in enumerate(keys) if (k, d) in sims.fp]
             if not idx:
                 continue
-            act = np.stack([sims.played[(keys[i], d)] for i in idx], axis=1)          # n x m
+            act = np.stack([sims.played[(keys[i], d)] & (draw[keys[i]] < spots[(keys[i], d)])
+                            if spots and (keys[i], d) in spots else sims.played[(keys[i], d)] for i in idx], axis=1)  # n x m
             fpm = np.stack([sims.fp[(keys[i], d)] for i in idx], axis=1)
             prio = np.array([sims.box_mean[(keys[i], d)]["fp"] for i in idx])
             sub_e = E[idx]
@@ -409,6 +453,8 @@ def fantasy_week(sims: GameSims, rosters: dict[str, list[str]], days: list[date]
 STARTER_FLOOR = 26.0                         # listed starters get at least this many minutes
 BACKUP_CAPS = {2: 30.0, 3: 22.0, 4: 12.0}     # depth 2 (6th man) / 3 / 4+ at most this many
 DEPTH_MINUTES = {1: 31.6, 2: 22.0, 3: 13.5}   # by position depth; replaced by params["depth_minutes"] ranks
+BENCH_FIRST = 0.3                            # of a full team's excess minutes, the share its last men give up first
+LONG_AWAY = 8                                # team games missed in a row before his team's minutes show his absence
 PROJ_KEYS = {"fga": "FGA", "fta": "FTA", "reb": "REB", "ast": "AST", "stl": "STL", "blk": "BLK", "tov": "TOV"}
 
 
@@ -447,7 +493,8 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
       - ESPN's projected minutes
     Then the current depth chart sets the role: a listed starter gets at least starter
     minutes (STARTER_FLOOR) and backups are capped by depth slot (BACKUP_CAPS), so the
-    simulation uses each team's starting lineup as it stands now.
+    simulation uses each team's starting lineup as it stands now. ESPN lists injured players
+    last, so a player who is out keeps his healthy minutes for the day he's back (World.on_day).
     A new head coach rescales starters' minutes by the coaches' rotation concentration.
     Rates come from box scores; players with under 100 NBA minutes use ESPN's projection.
     """
@@ -491,7 +538,9 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
 
     espn = {norm_name(p.name): p for p in state.players.values()}
     keys = set(dpt) | {k for k, p in espn.items() if p.pro_team and p.pro_team != "FA"}
-    rows = []
+    tl_now = H.team_logs[(H.team_logs.season == season) & (H.team_logs.game_date < today)]
+    team_dates = {t: g_["game_date"].tolist() for t, g_ in tl_now.groupby("team")}
+    rows, comeback, away = [], {}, {}
     for k in sorted(keys):  # sorted: set order changes between runs (hash seed), ties must not
         p = espn.get(k)
         team = to_nba(p.pro_team) if p is not None and p.pro_team not in ("", "FA") else dpt.get(k, (None,))[0]
@@ -525,8 +574,11 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
             coach = cpar[cn].get("top5_share", clg.get("top5_share", 1)) / cpar[cb].get("top5_share", clg.get("top5_share", 1))
             prior *= coach
             healthy *= coach
+        out = p is not None and p.injury_status in OUT_STATUSES
         # current depth chart sets the role (only when it lists him on this team)
-        if k in dpt and dpt[k][0] == team:
+        if out:
+            prior = healthy
+        elif k in dpt and dpt[k][0] == team:
             d_ = dpt[k][1]
             prior = max(prior, STARTER_FLOOR) if d_ == 1 else min(prior, BACKUP_CAPS.get(d_, BACKUP_CAPS[4]))
         elif k not in dpt:
@@ -543,6 +595,13 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
                "age": H.age.get((pid, prev), np.nan) + 1 if pid is not None else np.nan, "exp_min": exp_min,
                "healthy_min": healthy, "espn_id": p.espn_id if p is not None else None,
                "depth": dpt.get(k, (None, None))[1]}
+        if out:
+            c = getattr(p, "comeback", None)
+            if c is not None:
+                comeback[k] = c
+            days = team_dates.get(team, [])
+            if sum(x > (g["game_date"].max() if n else "") for x in days) >= LONG_AWAY or p.avail.out_for_season:
+                away[k] = date.max if p.avail.out_for_season else p.avail.back_from or (c.back if c is not None else state.today)
         if k in rates.index and nba_minutes.get(k, 0) >= 100:
             row.update(rates.loc[k, STATS].to_dict())
         else:
@@ -553,11 +612,15 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
     # Preseason priors (depth chart, projections) over-allocate bench minutes; trim each team's
     # top 13 to the total that real rotations carry (fitted from past seasons).
     total = params.get("rotation_exp_min_sum", 282.0)
-    for t, sub in P.groupby("team"):
+    here = P[~P.index.isin(list(away))]
+    for t, sub in here.groupby("team"):
         top = sub.sort_values("exp_min", ascending=False).index[:13]
         P.loc[top, "exp_min"] = trim_rotation(P.loc[top, "exp_min"].to_numpy(dtype=float), total)
     rotation = {t: sub[sub.exp_min >= 6].sort_values("exp_min", ascending=False).index[:13].tolist()
-                for t, sub in P.groupby("team")}
+                for t, sub in P.loc[here.index].groupby("team")}
+    for k, first in away.items():                 # joins his team's rotation on the day he may be back
+        if first < date.max and P.exp_min[k] >= 6:
+            rotation.setdefault(P.team[k], []).append(k)
     from tradecalc.model.scoring import fantasy_points
 
     proj_fp = {norm_name(p.name): fantasy_points(lp.projection, H.scoring)
@@ -572,7 +635,7 @@ def build_world_live(H, params: dict, state, depth: pd.DataFrame, coaches: pd.Da
     id2key = P.dropna(subset=["nba_id"]).reset_index().set_index("nba_id")["key"].to_dict()
     impact = {id2key[i]: v for i, v in imp.items() if i in id2key}
     net = _team_strength(tl_cur if len(tl_cur) >= 300 else tl_prev)
-    w = World(state.today, P, rotation, dm, net, impact, params, H.scoring)
+    w = World(state.today, P, rotation, dm, net, impact, params, H.scoring, comeback=comeback, away=away)
     w.depth = depth.assign(team=depth["team"].map(to_nba))      # for showing current starters
     # back-to-backs from the ESPN schedule
     by_team = defaultdict(set)
@@ -607,6 +670,20 @@ def live_avail(world: World, state, coaches_now: dict[str, str] | None = None):
             return float(np.clip(ps.avail.for_game(j, d, rest=rf), 0, 1))
         return float(np.clip(0.85 * rf, 0, 1))
     return avail
+
+
+def roster_shares(state, days: list[date]) -> dict:
+    """{(player key, day): chance he still has his roster spot} for every team, only where it's under 1
+    (trade/lineup.py roster_spots: someone has to go when a player comes back from IR)."""
+    from tradecalc.trade.lineup import roster_spots
+
+    out = {}
+    for ids in state.rosters.values():
+        s = roster_spots(list(ids), days, state)
+        if s is not None:
+            out.update({(norm_name(state.players[ids[i]].name), days[t]): float(s[i, t])
+                        for i, t in zip(*np.nonzero(s < 1))})
+    return out
 
 
 def run_matchup(world: World, state, team_a: int, team_b: int, week, n: int = 10000, seed: int | None = 0,
@@ -644,7 +721,7 @@ def run_matchup(world: World, state, team_a: int, team_b: int, week, n: int = 10
     sims = simulate_games(world, games, live_avail(world, state, coaches_now), n=n, seed=seed, interest=set(elig),
                           rho=rho)
     res = fantasy_week(sims, rosters, days, slot_list(cfg), elig, cfg["roster"]["slot_eligibility"], n,
-                       cfg["league"]["tie_value"], names, teams_of)
+                       cfg["league"]["tie_value"], names, teams_of, spots=roster_shares(state, days))
     # Days already played this week: add each team's actual points, then re-score the matchup.
     for t in (team_a, team_b):
         lab = state.team_name(t)

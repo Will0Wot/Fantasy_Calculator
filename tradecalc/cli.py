@@ -549,6 +549,21 @@ def healthy_fit():
         typer.echo(f"  {name:20s} {now:.3f} -> {new:.3f}")
 
 
+@app.command("returns-check")
+def returns_check():
+    """Players coming back from an injury, on past seasons: how often they play, how far below their level they
+    start, how their team shares its minutes, and the roster spot their return costs (audit/returns.py)."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    from tradecalc.audit import returns
+
+    cfg, _ = _ctx()
+    with ProcessPoolExecutor(4) as pool:
+        parts = list(pool.map(returns.one_season, returns.SEASONS))
+    for title, table in returns.report(parts, cfg):
+        typer.echo(f"\n{title}\n{table.round(3).to_string(index=False)}")
+
+
 @app.command("seed-export")
 def seed_export():
     """Export finished seasons' NBA data to tradecalc/data/seed/ (commit those files, not the cache)."""

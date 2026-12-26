@@ -22,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from tradecalc.model.availability import expected_back
 from tradecalc.model.names import norm_name
 
 PROFILES_PATH = Path(__file__).resolve().parent.parent / "config" / "injury_profiles.yaml"
@@ -186,12 +187,17 @@ def manual_history(path) -> dict[str, list[HistoryEntry]]:
 
 # --- effects ---------------------------------------------------------------------------
 
-def _windows(entry: HistoryEntry, p: Profile) -> list[tuple]:
+def _windows(entry: HistoryEntry, p: Profile, missed: int = 0, cap: int = 20) -> list[tuple]:
+    """Availability cuts after an injury: (from, to, multiplier). `missed`: games in a row it cost him this
+    season. Those already lower his games-played rate, so the injury's own first-year cut fades as they add
+    up and is gone at `cap` games; applying both made players back from long absences look too risky
+    (audit/returns.py)."""
     r = entry.returned
+    left = max(1 - missed / cap, 0.0) if cap else 1.0
     w = []
     if p.ramp_days and p.ramp < 1:
-        w.append((r, r + timedelta(days=p.ramp_days), p.ramp))
-    w.append((r, r + YEAR, p.year1["avail"]))
+        w.append((r, r + timedelta(days=p.ramp_days), p.ramp ** left))
+    w.append((r, r + YEAR, p.year1["avail"] ** left))
     w.append((r + YEAR, r + 2 * YEAR, p.year2["avail"]))
     return [x for x in w if x[2] != 1.0]
 
@@ -213,6 +219,8 @@ def injury_view(
     ic: InjuryConfig,
     today: date,
     season_start: date,
+    missed_by=None,              # function(day) -> team games in a row he'll have missed by then
+    longest: int = 0,            # the most games in a row he missed this season before coming back
 ) -> InjuryView:
     v = InjuryView()
     if report is not None:
@@ -251,8 +259,9 @@ def injury_view(
             # back in 5 days, isn't 25% likely to miss the season).
             ahead = min(max((v.return_date - today).days, 0) / p.typical_days, 1.0)
             v.rtp = 1 - (1 - p.rtp) * ahead
-        back = v.return_date or (today + timedelta(days=p.typical_days))
-        mods += _windows(HistoryEntry(v.current, max(back, today), "current"), p)
+        back = max(v.return_date or (today + timedelta(days=p.typical_days)), today)
+        missed = missed_by(expected_back(today, back, ic.window)) if missed_by else 0
+        mods += _windows(HistoryEntry(v.current, back, "current"), p, missed, ic.long_absence_games)
         if v.current in ic.major:
             fppg *= p.year1["fppg"]
             sigma *= p.year1["sigma"]
@@ -264,7 +273,7 @@ def injury_view(
         ph = _phase(e, p, today)
         if ph is None:
             continue
-        mods += _windows(e, p)
+        mods += _windows(e, p, longest if e.returned > season_start else 0, ic.long_absence_games)
         fppg *= ph["fppg"]
         sigma *= ph["sigma"]
         yr = 1 if ph is p.year1 else 2

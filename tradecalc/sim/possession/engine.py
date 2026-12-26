@@ -454,12 +454,11 @@ def _prepare_game(world, d, home: str, away: str, avail, model: PossessionModel,
     blow = np.maximum(np.abs(margin) - pr["minutes"].get("blowout_threshold", 12), 0)
     tgs = {}
     for t in teams:
-        keys = [k for k in world.rotation.get(t, []) if k in P.index]
+        keys, em, p = world.on_day(t, d, avail)
         sub = P.loc[keys]
-        p = np.array([avail(k, t, d) for k in keys])
         pl = played_draw(keys, p) if played_draw is not None else rng.random((n, len(keys))) < p[None, :]
         pos = sub["pos"].to_numpy()
-        M = draw_minutes(sub["exp_min"].to_numpy(), pos, pl, d in world.b2b_days.get(t, set()), blow, pr, rng, n)
+        M = draw_minutes(em, pos, pl, d in world.b2b_days.get(t, set()), blow, pr, rng, n)
         tgs[t] = (model.team_game(keys, pos, M, t), pl, M)
     return tgs, game_pace
 

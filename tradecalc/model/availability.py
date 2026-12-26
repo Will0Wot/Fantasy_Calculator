@@ -26,6 +26,44 @@ HEALTHY_NEXT, HEALTHY_GAP, HEALTHY_DECAY = 0.17, 0.48, 0.70
 # The regular season's last days: standings settled, teams rest players who are on no report until that day.
 # Share of his usual chance a player loses on the final day, and on each of the days just before it.
 FINAL_DAY, DAYS_BEFORE, N_BEFORE = 0.48, 0.20, 4
+# Coming back from an absence: his points (and minutes) start 10% below his usual level after a few games out
+# and 30% below after 30 or more, and the gap closes over about 30% of the time he was out (2.13 days a game).
+# Fitted on every absence of 3+ games by players worth a roster spot, 2022-23 to 2025-26 (audit/returns.py).
+DIP, DIP_LONG, DIP_GAMES, DIP_DAYS = 0.10, 0.20, 30, 0.30 * 2.13
+
+
+@dataclass(frozen=True)
+class Comeback:
+    """A return from an absence: the first day back (or the day he's expected) and the games he missed in a row."""
+    back: date
+    missed: int
+
+    def factor(self, d: date | None) -> float:
+        """Share of his usual points and minutes in a game on day d."""
+        if self.missed <= 0 or d is None:
+            return 1.0
+        dip = DIP + DIP_LONG * min(self.missed, DIP_GAMES) / DIP_GAMES
+        return 1 - dip * float(np.exp(-max((d - self.back).days, 0) / (DIP_DAYS * self.missed)))
+
+
+def absences(played, team_days) -> tuple[list[tuple[int, date]], int]:
+    """A player's absences this season: [(team games missed in a row, the day he played again), ...], and how
+    many in a row he has missed now. A game for another team (before a trade) ends an absence too."""
+    played, runs, n = set(played), [], 0
+    for d in sorted(played.union(team_days)):
+        if d in played:
+            if n:
+                runs.append((n, d))
+            n = 0
+        else:
+            n += 1
+    return runs, n
+
+
+def counted_games(team_games: int, longest: int, cap: int) -> int:
+    """Team games to measure this season's games-played rate over. One absence counts for at most `cap`
+    games: a player who missed 40 in a row isn't twice the risk of one who missed 20 (audit/returns.py)."""
+    return team_games - max(longest - cap, 0)
 
 
 def healthy_factor(j: int) -> float:
@@ -114,6 +152,12 @@ def return_window(today: date, return_date: date, frac: float, min_days: int, ma
     days_out = max((return_date - today).days, 0)
     w = int(round(min(max(frac * days_out, min_days), max_days)))
     return return_date, return_date + timedelta(days=w)
+
+
+def expected_back(today: date, return_date: date, window: tuple[float, int, int]) -> date:
+    """The middle of the window he's expected back in (return_window)."""
+    frm, by = return_window(today, max(return_date, today), *window)
+    return frm + timedelta(days=(by - frm).days // 2)
 
 
 def availability(

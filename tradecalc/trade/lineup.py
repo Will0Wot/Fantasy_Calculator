@@ -17,6 +17,9 @@ ranked above him look available, which is computed exactly by a Poisson-binomial
   P(i starts and plays) = a_i * P(#(higher-ranked who look available) < S)
 Without fill-ins (the audit found this undervalues depth, see docs/model_audit.md) a started
 player who sits leaves his slot empty.
+
+Roster spots (roster_spots): a team only holds an extra player while someone sits in its IR slot. When he's
+back, somebody has to go, so from that day the least valuable player no longer counts.
 """
 from __future__ import annotations
 
@@ -88,6 +91,89 @@ def best_lineup(values: np.ndarray, elig: np.ndarray) -> np.ndarray:
     return started
 
 
+def still_out(p, day: date, state) -> float:
+    """Chance that a player who is out now hasn't come back by `day`."""
+    av = p.avail
+    if av.out_for_season:
+        return 1.0
+    if av.back_by is not None:
+        return 1.0 - av.p_back(day)
+    if av.out_games:                              # out for a set number of games
+        gone = sum(d <= day for d in state.team_game_index.get(p.pro_team, {}))
+        return 1.0 if gone <= av.out_games else 0.0
+    return 0.0
+
+
+def next_drops(roster: list[int], state) -> tuple[list[int], date | None]:
+    """(the players who lose their spot once the injured are back, lowest value first; the day the first one
+    goes) for a team holding more players than its active roster. None for the day: not this season.
+    Value: projected points from that day on, the way a trade's drops are picked."""
+    extra = len(roster) - state.active_size
+    if extra <= 0:
+        return [], None
+    room = min(extra, state.cfg["roster"]["ir"])
+    out = [state.players[i] for i in roster if state.ir_eligible(i)]
+    back = sorted((due_back(p, state) for p in out), reverse=True)
+    day = state.today if extra > room or len(back) < extra else back[extra - 1]
+    if day == date.max:
+        return [], None
+    cache = state.__dict__.setdefault("_value_from", {})
+
+    def value(i: int) -> float:
+        if (i, day) not in cache:
+            p = state.players[i]
+            cache[(i, day)] = sum(p.avail.for_game(j, d) * _points(p, d)
+                                  for d, j in state.team_game_index.get(p.pro_team, {}).items() if d >= day)
+        return cache[(i, day)]
+
+    return sorted(roster, key=lambda i: (value(i), i))[:extra], day
+
+
+def _points(p, day: date) -> float:
+    return p.mu_on(day) if hasattr(p, "mu_on") else p.mu
+
+
+def due_back(p, state) -> date:
+    """The day a player who is out is expected back (date.max: not this season)."""
+    av = p.avail
+    if av.out_for_season:
+        return date.max
+    if av.back_by is not None:
+        return av.back_from + (av.back_by - av.back_from) // 2
+    games = sorted(state.team_game_index.get(p.pro_team, {}))
+    return games[av.out_games] if av.out_games < len(games) else date.max
+
+
+def roster_spots(roster: list[int], days: list[date], state) -> np.ndarray | None:
+    """players x days: the chance that each player still has his roster spot. None when the team is within its
+    active roster, so nobody has to go. The lowest-valued player stays only while enough others sit in IR."""
+    if len(roster) <= state.active_size:
+        return None
+    drops, _ = next_drops(roster, state)
+    if not drops:
+        return None
+    n_ir = state.cfg["roster"]["ir"]
+    out = [i for i in roster if state.ir_eligible(i)]
+    away = np.array([[still_out(state.players[i], d, state) for d in days] for i in out]).reshape(len(out), len(days))
+    spots = np.ones((len(roster), len(days)))
+    for m, i in enumerate(drops):
+        need = len(drops) - m                     # how many others must be in IR for him to stay
+        if need > n_ir:
+            spots[roster.index(i)] = 0.0
+            continue
+        dist = np.zeros((need + 1, len(days)))    # P(k others still out), the last row: at least `need`
+        dist[0] = 1.0
+        for j, o in enumerate(out):
+            if o in drops[:m + 1]:                # himself, or someone who has to go before him
+                continue
+            up = dist * away[j]
+            dist = dist * (1 - away[j])
+            dist[1:] += up[:-1]
+            dist[-1] += up[-1]
+        spots[roster.index(i)] = dist[-1]
+    return spots
+
+
 def simulate_week(roster: list[int], week, state, from_day: date | None = None) -> WeekResult:
     cfg = state.cfg
     slots = slot_list(cfg)
@@ -98,6 +184,9 @@ def simulate_week(roster: list[int], week, state, from_day: date | None = None) 
     # a[i, t]: P(player i plays on day t); 0 if his team has no game.
     a = np.array([[state.a_for(p, d) if state.cal.team_plays(p.pro_team, d) else 0.0 for d in days] for p in ps])
     a = a.reshape(len(ps), len(days))
+    spots = roster_spots(list(roster), days, state)
+    if spots is not None:
+        a = a * spots
     # projected points per game: that game's projection where one exists (game simulations), else average
     mu_day = np.array([[p.mu_on(d) if hasattr(p, "mu_on") else p.mu for d in days] for p in ps]).reshape(len(ps), len(days))
     n = len(ps)

@@ -153,6 +153,23 @@ multipliers apply in date windows (ramp-up weeks, year-1 / year-2 games effects)
 * Before this, Brandon Ingram was due back in 5 days and already on a G League rehab assignment, but had a
   25% chance of missing the season on every remaining game.
 
+**After a long absence.** With $L_i$ the most team games he has missed in a row this season (for a player who is
+out, counted up to his expected return; for one who isn't playing without being listed as out, only with 20+
+expected minutes: below that it's the coach's choice):
+
+* One absence counts for at most 20 missed games: $G_t$ above becomes $G_t - \max(L_i - 20, 0)$. Missing 40 in a
+  row isn't twice the risk of missing 20.
+* The injury profile's first-year games cut and ramp-up are raised to the power $\max(1 - L_i/20,\, 0)$: they
+  describe the same injury as the games he already missed, so they fade as those add up.
+* He starts below his level. On a day $t$ days after his return, his points and minutes are multiplied by
+
+$$
+1 - \Big(0.10 + 0.20\,\tfrac{\min(L_i, 30)}{30}\Big)\, e^{-t/(0.3 \cdot 2.13\, L_i)}
+$$
+
+  that is 12% below after 3 missed games and 30% below after 30, with the gap closing over about a third of the time
+  he was out. Fitted on 1,155 returns, 2022-23 to 2025-26 (model audit §13; `tradecalc returns-check` repeats it).
+
 **Not on the injury report** (live only). A player with no injury designation today is much safer for
 his next few games than his season rate says, because rest days and new injuries show up on the report
 first. His chance of missing the $j$-th upcoming team game (0 = next) is scaled:
@@ -219,6 +236,20 @@ projection $\mu_i(d)$ (§2A.5), so a good matchup can move a bench player into t
 model started players on expected value $a_i\mu_i$ and left the slot empty when a starter sat, which
 undervalued depth. Started games per player: $g_i = \sum_d r_i P(K_{<i} < S_d)$.
 
+**Roster spots** (`trade/lineup.py: roster_spots`). ESPN allows 13 active players plus one who is out in the IR slot.
+A team holding $e > 0$ more players than its active roster has to let players go once its injured are back. The
+candidates are the $e$ players worth the least, $\sum_{d \ge D} a_i(d)\,\mu_i(d)$, from the day $D$ the last of
+them is due back. The $m$-th lowest ($m = 1, \dots, e$) still has his spot on day $d$ if at least $e - m + 1$ of the
+others are out that day (never when that is more than the IR slots):
+
+$$
+s_i(d) = P\Big(\sum_{j \ne i} O_j(d) \ge e - m + 1\Big), \qquad O_j(d) \sim \text{Bernoulli}\big(1 - P(j \text{ is back by } d)\big)
+$$
+
+and $a_i(d)$ is multiplied by $s_i(d)$. In the detailed simulator each simulation draws one $u_i \sim U(0,1)$ for the
+whole season and drops him from the first day with $u_i \ge s_i(d)$. Injuries that haven't happened yet are left out
+for every team alike.
+
 ### 1.6 Weekly team distribution
 
 With $q_{id} = a_i(d) P(K_{<i} < S_d)$, the weekly mean is $M = \sum_i \mu_i \sum_d q_{id}$. The game-level
@@ -278,7 +309,8 @@ its "last season" is 2021-22, when COVID protocols distorted games played.
 
 For trade $T$, rosters are swapped, then each team's active roster (non-IR) is restored to 13:
 excess ⇒ drop lowest ROS value $\mu_i \sum_j a_i(d_j)$; shortfall ⇒ sign the best free agent by
-ROS value; incoming OUT players fill an empty IR slot. Then
+ROS value; incoming OUT players fill an empty IR slot, and a team that would have to drop someone first moves an
+injured player of its own there. When he's back, the roster-spot rule (§1.5) takes a player off the team. Then
 
 $$
 \Delta = \mathbb E[\text{wins}\mid \text{after}] - \mathbb E[\text{wins}\mid \text{before}]
@@ -398,8 +430,18 @@ $\hat m^{0}_i$ with weight $n/(n+3)$. Preseason prior = mean of available views:
 last-20-game MPG (same team; if last season was < 55% of the games of the season before — e.g. an
 injury — that healthier season's MPG instead), the typical minutes of his ESPN depth-chart slot,
 ESPN projected minutes. Current depth chart then bounds it: starters ≥ 26, depth 2 ≤ 30,
-depth 3 ≤ 22, deeper ≤ 12. Each team's top 13 is trimmed bench-first to the 281 minutes real
-rotations carry (fitted).
+depth 3 ≤ 22, deeper ≤ 12 (not for players who are out: ESPN lists them last). Each team's top 13 is trimmed
+bench-first to the 281 minutes real rotations carry (fitted).
+
+**Healthy teams.** Those 281 minutes include players who miss the game. When everyone is healthy, a coach leaves the
+end of his bench out of many games, so a player's chance to play is at most $\min(1,\; 0.36 + 0.0375\,\hat m_i)$: 58% of
+the games at 6 minutes, 81% at 12, all of them from 17 on. If the rotation's expected minutes,
+$\sum_i a_i(d)\,\hat m_i$, still add up to more than the $241 \times 0.933$ a game has, 30% of the excess comes off the
+bottom of the rotation and the rest off everyone alike. Fitted on 2022-23 to 2025-26 (model audit §13).
+
+**Players who are out.** After 8+ missed team games a player isn't part of the rotation until the first day he may be
+back: his teammates' minutes already show his absence. From then on he has his healthy minutes, eased in like his
+points (§1.4), and his teammates make room.
 
 Per simulation, minutes follow a regression fitted on two seasons of as-of context
 ($R^2 \approx 0.1$; single-game minutes are noisy):
@@ -604,15 +646,16 @@ season (6,400–7,000 player-games each, 600 simulations, each engine built only
 
 | Season | Average miss: per-minute → possession | RMSE | Bias | Inside 80% range |
 |---|---|---|---|---|
-| 2023-24 | 10.13 → **10.09** | 12.91 → 12.93 | −0.85 → −0.77 | 79.2% → 80.4% |
-| 2024-25 | 10.20 → **10.18** | 13.00 → 12.97 | −1.49 → −1.25 | 78.2% → 78.9% |
-| 2025-26 | 10.04 → **10.02** | 12.85 → 12.81 | −1.34 → −0.32 | 79.0% → 80.9% |
+| 2023-24 | 10.09 → 10.08 | 12.86 → 12.92 | −0.53 → −0.58 | 79.5% → 80.6% |
+| 2024-25 | 10.19 → 10.20 | 12.99 → 12.99 | −1.19 → −1.07 | 78.7% → 79.3% |
+| 2025-26 | 10.02 → 10.05 | 12.83 → 12.86 | −1.07 → −0.14 | 79.2% → 81.1% |
 
-Correlation with what happened is the same (0.63–0.68). With availability known in advance, player-weeks
-land inside the 80% range 78–82% of the time. The full audit with each engine (`docs/model_audit.md` §0) is
-better with the possession engine on most measures, including weekly win chances and trade ranking. Before a
-season it ranks teams about as well as ESPN's own projections (rank correlation 0.55 / 0.26 / 0.17 against
-0.55 / 0.27 / 0.01). Speed: about 0.6 s per game for 5,000 simulations, and about a minute for every game left
+The two are level on single games (until December 2026's minutes rule, §2.2, which both use, the possession
+engine was 0.01–0.04 points better), and correlate the same with what happened (0.63–0.69). With availability
+known in advance, player-weeks land inside the 80% range 79–82% of the time. The full audit with each engine
+(`docs/model_audit.md` §0) is better with the possession engine on most measures, including weekly win chances
+and trade ranking. Before a season it ranks teams about as well as ESPN's own projections (rank correlation
+0.56 / 0.29 / 0.16 against 0.55 / 0.27 / 0.01). Speed: about 0.6 s per game for 5,000 simulations, and about a minute for every game left
 in a season at 300.
 
 ### 2A.5 From game simulations to fantasy projections (`sim/possession/forecast.py`)
