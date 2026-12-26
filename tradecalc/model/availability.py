@@ -7,8 +7,8 @@ with the length of the absence (config: model.injury).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -17,11 +17,25 @@ OUT_STATUSES = {"OUT", "INJURY_RESERVE", "SUSPENSION", "FIFTEEN_DAY_DL", "SIXTY_
                 "SEVEN_DAY_DL", "TEN_DAY_DL", "OUT_FOR_SEASON"}
 DTD_STATUSES = {"DAY_TO_DAY", "QUESTIONABLE", "DOUBTFUL", "GTD"}
 # Not on the injury report now: his next games are much safer than his season-long rate says (rest days
-# and new injuries show up on the report first). On the NBA's official reports 2022-23 to 2025-26,
-# rotation players not listed for their team's next game played it 92% of the time (season rate: 79%),
-# back-to-back or not. P(miss) of the j-th upcoming game is scaled by 1 - (1 - 0.37) * 0.65^j: 0.37 for
-# the next game, then 0.59, 0.73, 0.83, 0.89, 0.93 ... -> the season rate after about six games.
-HEALTHY_MISS0, HEALTHY_DECAY = 0.37, 0.65
+# and new injuries show up on the report first). Fitted on the NBA's official reports, 2022-23 to 2025-26,
+# for players worth a fantasy roster spot (audit/healthy.py). The first version (0.37, then 0.59, 0.73 ...)
+# counted every rotation player: bench players sat by their coach made healthy players look riskier.
+# P(miss) of the next game is scaled by 0.17, of the j-th game after it by 1 - 0.48 * 0.70^(j - 1):
+# 0.52, 0.66, 0.76, 0.84, 0.88, 0.92 ... -> the season rate after about seven games.
+HEALTHY_NEXT, HEALTHY_GAP, HEALTHY_DECAY = 0.17, 0.48, 0.70
+# The regular season's last days: standings settled, teams rest players who are on no report until that day.
+# Share of his usual chance a player loses on the final day, and on each of the days just before it.
+FINAL_DAY, DAYS_BEFORE, N_BEFORE = 0.48, 0.20, 4
+
+
+def healthy_factor(j: int) -> float:
+    """What a healthy player's chance of missing his j-th upcoming game (0 = next) is scaled by."""
+    return HEALTHY_NEXT if j <= 0 else 1 - HEALTHY_GAP * HEALTHY_DECAY ** (j - 1)
+
+
+def final_days(last: date) -> dict[date, float]:
+    """{date: share of his usual chance a player keeps} for the last days of a season ending on `last`."""
+    return {last: 1 - FINAL_DAY} | {last - timedelta(days=i): 1 - DAYS_BEFORE for i in range(1, N_BEFORE + 1)}
 
 
 @dataclass(frozen=True)
@@ -37,6 +51,7 @@ class Availability:
     # (from, to, multiplier) date windows, e.g. post-injury ramp-up or reinjury risk
     modifiers: tuple = ()
     healthy_now: bool = False       # not on the injury report: near-term games get the healthy uplift
+    final_days: dict | None = field(default=None, compare=False, repr=False)   # final_days(): one for all players
 
     def p_back(self, d: date | None) -> float:
         if self.back_by is None or d is None:
@@ -61,13 +76,14 @@ class Availability:
         down with the rest of his miss risk, since rest days are reported too."""
         if self.out_for_season or j < self.out_games:
             return 0.0
-        p = min(self.base * self.p_back(d) * self.modifier(d) * rest, 1.0)
+        end = self.final_days.get(d, 1.0) if self.final_days else 1.0
+        p = min(self.base * end * self.p_back(d) * self.modifier(d) * rest, 1.0)
         if self.dtd_next is not None:
             in_dtd = (d < self.dtd_until) if (self.dtd_until and d) else j == self.out_games
             if in_dtd:
                 p = min(p, self.dtd_next)
         if self.healthy_now:
-            p = 1 - (1 - p) * (1 - (1 - HEALTHY_MISS0) * HEALTHY_DECAY ** max(j, 0))
+            p = 1 - (1 - p) * healthy_factor(j)
         return min(p, 1.0)
 
     @property
@@ -95,8 +111,6 @@ def games_played_rate(logs_by_season: list[pd.DataFrame], team_games: int = 82,
 
 def return_window(today: date, return_date: date, frac: float, min_days: int, max_days: int) -> tuple[date, date]:
     """(R, R + w) with w = frac * days out, clamped to [min_days, max_days]."""
-    from datetime import timedelta
-
     days_out = max((return_date - today).days, 0)
     w = int(round(min(max(frac * days_out, min_days), max_days)))
     return return_date, return_date + timedelta(days=w)
@@ -118,23 +132,23 @@ def availability(
     typical_days: int | None = None,
     modifiers: tuple = (),
     healthy_now: bool = False,
+    final_days: dict | None = None,
 ) -> Availability:
     """Availability for one player.
 
     Precedence for OUT players: explicit games_until_return (manual override) >
     return_date (ESPN injury report) > typical_days for the injury type > out_default_games.
     rtp and modifiers come from the injury profile (model/injury.py). healthy_now: the status comes
-    from a current injury report, so a player without one is known to be healthy today.
+    from a current injury report, so a player without one is known to be healthy today. final_days: the
+    season's final_days().
     """
-    from datetime import timedelta
-
     base = min(cap, gp_rate if gp_rate is not None and gp_rate == gp_rate else default_rate)
     status = (status or "ACTIVE").upper()
     if status == "OUT_FOR_SEASON":
-        return Availability(base, out_for_season=True)
+        return Availability(base, out_for_season=True, final_days=final_days)
     if status in OUT_STATUSES:
         if games_until_return is not None:
-            return Availability(base, out_games=games_until_return, modifiers=modifiers)
+            return Availability(base, out_games=games_until_return, modifiers=modifiers, final_days=final_days)
         if return_date is None and typical_days and today is not None:
             return_date = today + timedelta(days=typical_days)
         if return_date is not None and today is not None:
@@ -142,12 +156,12 @@ def availability(
                 # Past the expected date but still listed OUT: assume a short slip.
                 return_date = today
             frm, by = return_window(today, return_date, *window)
-            return Availability(base, back_from=frm, back_by=by, rtp=rtp, modifiers=modifiers)
-        return Availability(base, out_games=out_default_games, modifiers=modifiers)
+            return Availability(base, back_from=frm, back_by=by, rtp=rtp, modifiers=modifiers, final_days=final_days)
+        return Availability(base, out_games=out_default_games, modifiers=modifiers, final_days=final_days)
     if status in DTD_STATUSES:
         until = return_date if return_date and today and return_date > today else None
-        return Availability(base, dtd_next=dtd_prob, dtd_until=until, modifiers=modifiers)
-    return Availability(base, modifiers=modifiers, healthy_now=healthy_now)
+        return Availability(base, dtd_next=dtd_prob, dtd_until=until, modifiers=modifiers, final_days=final_days)
+    return Availability(base, modifiers=modifiers, healthy_now=healthy_now, final_days=final_days)
 
 
 def in_season_calibration(rate: float, cal: dict, minutes: float | None = None) -> float:

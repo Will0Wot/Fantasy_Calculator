@@ -16,7 +16,7 @@ from tradecalc.ingest import adp as adp_mod
 from tradecalc.ingest import nba
 from tradecalc.ingest.league import LeagueData, Player
 from tradecalc.model.availability import (OUT_STATUSES, Availability, availability, calibrated_rate,
-                                          games_played_rate)
+                                          final_days, games_played_rate)
 from tradecalc.model.blend import blend_minutes
 from tradecalc.model.injury import (InjuryView, injury_view, load_profiles, log_current_injuries,
                                     logged_history, long_absences, manual_history)
@@ -355,6 +355,8 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
     _played = (cur_logs[cur_logs["min"] > 0].assign(key=lambda d_: d_.player_name.map(norm_name))
                if len(cur_logs) else pd.DataFrame(columns=["key", "game_date"]))
     cur_apps = _played.groupby("key").size().to_dict()
+    game_days = [d for d, teams in cal.games_by_day.items() if teams]
+    last_days = final_days(max(game_days)) if game_days else None
 
     players: dict[int, PlayerState] = {}
     for p in league.players.values():
@@ -377,7 +379,7 @@ def build_state(cfg, conn, league: LeagueData, today: date | None = None, injuri
                           out_default_games=m["out_default_games"], games_until_return=games_out,
                           default_rate=m["default_gp_rate"], return_date=return_date, today=today,
                           window=ic.window, rtp=view.rtp, typical_days=view.typical_days,
-                          modifiers=view.modifiers, healthy_now=True)
+                          modifiers=view.modifiers, healthy_now=True, final_days=last_days)
         flags = list(view.notes)
         if live is not None and key in b.index:
             r = b.loc[key]

@@ -529,6 +529,26 @@ def injury_reports_cmd(season: list[str] = typer.Option(["2021-22", "2022-23", "
     IR.collect(days, cfg.path("data/injury_reports/raw"), cfg.path("data/seed"), log=typer.echo)
 
 
+@app.command("healthy-fit")
+def healthy_fit():
+    """How often healthy players really play, on past seasons: checks the numbers in model/availability.py
+    (healthy players' next games, and the season's last days) and prints what they'd be if refitted now."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    import pandas as pd
+
+    from tradecalc.audit import healthy
+
+    with ProcessPoolExecutor(4) as pool:
+        d = pd.concat(pool.map(healthy.one_season, healthy.SEASONS), ignore_index=True)
+    typer.echo(f"{len(d):,} player-games over {d.season.nunique()} seasons\n")
+    typer.echo(healthy.check(d).round(2).to_string(index=False))
+    names = ("HEALTHY_NEXT", "HEALTHY_GAP", "HEALTHY_DECAY", "FINAL_DAY", "DAYS_BEFORE")
+    typer.echo("\nin the app -> refitted on every season")
+    for name, now, new in zip(names, healthy.NOW, healthy.fit(d)):
+        typer.echo(f"  {name:20s} {now:.3f} -> {new:.3f}")
+
+
 @app.command("seed-export")
 def seed_export():
     """Export finished seasons' NBA data to tradecalc/data/seed/ (commit those files, not the cache)."""

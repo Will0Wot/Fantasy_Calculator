@@ -155,17 +155,30 @@ multipliers apply in date windows (ramp-up weeks, year-1 / year-2 games effects)
 
 **Not on the injury report** (live only). A player with no injury designation today is much safer for
 his next few games than his season rate says, because rest days and new injuries show up on the report
-first. On the NBA's official reports 2022-23 to 2025-26 (§3.1), rotation players not listed for their
-team's next game played it 92.2% of the time, where the season rate predicted 78.7%, with no
-back-to-back effect (92.2% vs 92.3%). So his chance of missing the $j$-th upcoming team game is scaled:
+first. His chance of missing the $j$-th upcoming team game (0 = next) is scaled:
 
 $$
-1 - a_i(d_j) = \big(1 - a^{\text{rate}}_i(d_j)\big)\,\big[1 - 0.63 \cdot 0.65^{\,j}\big]
+1 - a_i(d_j) = \big(1 - a^{\text{rate}}_i(d_j)\big)\, f_j, \qquad f_0 = 0.17, \quad
+f_j = 1 - 0.48 \cdot 0.70^{\,j-1}
 $$
 
-×0.37 for the next game, then ×0.59, 0.73, 0.83, 0.89, 0.93 (measured: 0.37, 0.62, 0.74, 0.82, 0.88,
-0.94): back to the season rate after about six games. In the engine the back-to-back rest factor goes
-inside the bracket. Backtests have no live status and don't use it.
+* Fitted on the NBA's official reports 2022-23 to 2025-26 (§3.1): every day, the 170 best players who
+  weren't on that afternoon's report, and whether they played their teams' next games
+  (`audit/healthy.py`; `tradecalc healthy-fit` repeats it).
+* They played their next game 97.2% of the time (96.8% to 97.6% by season), where the season rate said 84.3%.
+* The factors: ×0.17 for the next game, then ×0.52, 0.66, 0.76, 0.84, 0.88 (measured: 0.17, 0.52, 0.66, 0.75,
+  0.82, 0.90): back to the season rate after about seven games.
+* The first version (×0.37, then 0.59, 0.73, 0.83 ...) was fitted on every rotation player. Bench players also
+  sit when the coach decides, which made fantasy-level players look riskier than they are (model audit §11).
+
+In the engine the back-to-back rest factor goes inside the first bracket. Backtests have no live status
+and don't use it.
+
+**The season's last days.** Once the standings are settled, teams rest healthy players, who are on no
+report until that day. Seen 1 to 13 days ahead, healthy players played 57% of the games on the season's
+final day and 75% over the four days before it, against 87% in the two weeks before that. So the base rate
+of every player is multiplied by $1 - 0.48$ on the final day and by $1 - 0.20$ on each of the four days
+before it (`final_days`), live and in backtests.
 
 **Second opinion on games**: expected remaining games
 $E_i = \sum_j a_i(d_j)$ are blended with ESPN's projected games played $E^{\text{ESPN}}_i$ (scaled to

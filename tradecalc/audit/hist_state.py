@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from tradecalc.model.availability import Availability, calibrated_rate, espn_games_blend
+from tradecalc.model.availability import Availability, calibrated_rate, espn_games_blend, final_days
 from tradecalc.model.names import norm_name
 from tradecalc.model.values import LeagueState, PlayerState
 from tradecalc.model.variance import shrunk_sigma
@@ -238,9 +238,10 @@ def hist_state(ctx: SeasonCtx, cfg, league: list[list[str]], checkpoint: int, fa
     df = pd.concat([df[df.owner > 0], fa])
     sig = shrunk_sigma(df.mu.to_numpy(), df.sd.to_numpy(), df.n.to_numpy(), m["k"], m["cv_typical"])
     players, id_of = {}, {}
+    last_days = final_days(max(ctx.games_by_day))
     for i, (r, s) in enumerate(zip(df.itertuples(), sig), start=1):
         js = sorted(team_game_index.get(r.team, {}).items(), key=lambda x: x[1])
-        av = Availability(float(r.base))
+        av = Availability(float(r.base), final_days=last_days)
         ros = sum(av.for_game(j, d_) for d_, j in js) * r.mu
         players[i] = PlayerState(i, r.key, r.team, GROUP_POS[ctx.pos_of(r.key)], int(r.owner), "ACTIVE",
                                  float(r.mu), float(s), av, n=int(r.n), ros_value=float(ros), games_remaining=len(js))

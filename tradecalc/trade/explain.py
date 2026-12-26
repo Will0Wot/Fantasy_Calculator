@@ -54,9 +54,11 @@ def _sign(x: float) -> int:
     return 1 if x > 0 else -1 if x < 0 else 0
 
 
-def _games_lost_share(p) -> float:
-    """Share of his remaining games he is expected to miss beyond his normal rate (injury effect)."""
-    full = p.games_remaining * p.avail.base
+def _games_lost_share(p, state) -> float:
+    """Share of his remaining games he is expected to miss beyond his normal rate (injury effect). Games
+    healthy players sit too, in the season's last days, don't count."""
+    rest = p.avail.final_days or {}
+    full = p.avail.base * sum(rest.get(d, 1.0) for d in state.team_game_index.get(p.pro_team, {}))
     return float(min(max(1 - _exp_games(p) / full, 0.0), 1.0)) if full > 0 else 0.0
 
 
@@ -151,7 +153,7 @@ def explain(r, state) -> Explanation:
     for i in get:
         notes = _health_notes(P[i])
         if notes:
-            lost = _games_lost_share(P[i])
+            lost = _games_lost_share(P[i], state)
             extra = f" — expected to miss about {lost:.0%} of his remaining games" if lost >= 0.03 else ""
             R.append(Reason(P[i].mu * P[i].games_remaining * P[i].avail.base * lost + 1, -1, f"Risk on {P[i].name} (incoming): {'; '.join(notes)}{extra}.",
                             f"{P[i].name} is expected to miss about {lost:.0%} of his games" if lost >= 0.03
@@ -160,7 +162,7 @@ def explain(r, state) -> Explanation:
             R.append(Reason(P[i].mu * 5, 0, f"{P[i].name}'s role is changing — recent minutes differ a lot from his "
                                               f"season average.", f"{P[i].name}'s role is in flux"))
     for i in give:
-        lost = _games_lost_share(P[i])
+        lost = _games_lost_share(P[i], state)
         if _health_notes(P[i]) and lost >= 0.05:
             R.append(Reason(P[i].mu * P[i].games_remaining * P[i].avail.base * lost, 1, f"{P[i].name} (outgoing) is expected to miss about {lost:.0%} "
                                                    f"of his remaining games, risk you would be shedding.",
