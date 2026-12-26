@@ -197,4 +197,11 @@ def leakage_tests(H) -> list[dict]:
             and w1.defense.factors.round(9).equals(w2.defense.factors.round(9)))
     res.append(_res("No peeking at the future (engine)", "Overwrite every box score after the prediction date with 999s",
                     same, "projections identical" if same else "projections changed: future data leaked"))
+    from tradecalc.sim import possession
+
+    opening = H.logs.loc[H.logs.season == season, "game_date"].min()
+    seen = [possession.season_counts(season, before=d) for d in (opening, asof)]
+    n0, n1, n = (0 if c is None else int(c.players.poss_on.sum()) for c in (*seen, possession.season_counts(season)))
+    res.append(_res("No peeking at the future (play-by-play)", "Ask for a past season's play-by-play before opening day and at midseason",
+                    n0 == 0 and n1 < n, f"{n0} player-possessions before opening day, {n1 / max(n, 1):.0%} of the season's at midseason"))
     return res

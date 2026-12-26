@@ -1,8 +1,10 @@
+from datetime import date, timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from tradecalc.model.availability import Availability, availability, games_played_rate
+from tradecalc.model.availability import Availability, availability, final_days, games_played_rate
 from tradecalc.model.blend import blend, blend_minutes
 from tradecalc.model.names import norm_name
 from tradecalc.model.prior import fit_adp_curve, prior_table
@@ -144,9 +146,52 @@ def test_in_season_calibration_forms():
 
 def test_healthy_player_off_the_injury_report_likely_plays_his_next_game():
     av = availability("ACTIVE", 0.8, cap=0.95, dtd_prob=0.5, out_default_games=10, healthy_now=True)
-    assert av.for_game(0) == pytest.approx(1 - 0.2 * 0.37)                 # next game: 93%, not 80%
-    assert av.for_game(1) == pytest.approx(1 - 0.2 * (1 - 0.63 * 0.65))
-    assert abs(av.for_game(30) - 0.8) < 1e-6                                # fades to the season rate
-    assert av.for_game(0, rest=0.9) == pytest.approx(1 - 0.28 * 0.37)       # rest days are reported too
+    assert av.for_game(0) == pytest.approx(1 - 0.2 * 0.17)                 # next game: 97%, not 80%
+    assert av.for_game(1) == pytest.approx(1 - 0.2 * (1 - 0.48))
+    assert av.for_game(2) == pytest.approx(1 - 0.2 * (1 - 0.48 * 0.7))
+    assert abs(av.for_game(30) - 0.8) < 1e-4                                # fades to the season rate
+    assert av.for_game(0, rest=0.9) == pytest.approx(1 - 0.28 * 0.17)       # rest days are reported too
     # without a current injury report (backtests) nothing changes
     assert availability("ACTIVE", 0.8, cap=0.95, dtd_prob=0.5, out_default_games=10).for_game(0) == 0.8
+
+
+def test_teams_rest_players_in_the_seasons_last_days():
+    last = date(2027, 4, 11)
+    days = final_days(last)
+    assert days[last] == pytest.approx(0.52) and len(days) == 5                # the final day, and four before it
+    kw = dict(cap=0.95, dtd_prob=0.5, out_default_games=10, final_days=days)
+    far = availability("ACTIVE", 0.8, healthy_now=True, **kw)
+    assert far.for_game(40, last) == pytest.approx(0.8 * 0.52, abs=1e-3)       # about half of healthy players sit
+    assert far.for_game(40, date(2027, 4, 8)) == pytest.approx(0.8 * 0.80, abs=1e-3)
+    assert far.for_game(40, date(2027, 4, 6)) == pytest.approx(0.8, abs=1e-3)  # nothing changes before that
+    hurt = availability("OUT", 0.8, return_date=date(2027, 2, 1), today=date(2026, 12, 25), **kw)
+    assert hurt.for_game(40, last) == pytest.approx(0.8 * 0.52)                # a player back from injury rests too
+    assert hash(far) == hash(availability("ACTIVE", 0.8, cap=0.95, dtd_prob=0.5, out_default_games=10, healthy_now=True))
+
+
+def test_the_healthy_fit_checks_the_chances_the_app_uses():
+    from tradecalc.audit import healthy
+
+    last = date(2027, 4, 11)
+    av = availability("ACTIVE", 0.8, cap=0.95, dtd_prob=0.5, out_default_games=10, healthy_now=True, final_days=final_days(last))
+    games = [(j, left) for j in (0, 1, 2, 7, 20) for left in (0, 1, 4, 5, 60)]     # games from now, days to the season's end
+    d = pd.DataFrame(games, columns=["j", "left"]).assign(base=0.8)
+    assert healthy.chance(d, healthy.NOW) == pytest.approx([av.for_game(j, last - timedelta(days=n)) for j, n in games])
+
+
+def test_games_every_player_sits_are_not_blamed_on_an_injury():
+    from tradecalc.tests.conftest import make_player, make_state
+    from tradecalc.trade.explain import _games_lost_share
+
+    days = [date(2026, 10, 26 + i) for i in range(6)]
+    end = final_days(days[-1])
+
+    def lost(**kw):
+        p = make_player(1, 1, "AAA", ["PG"], 30.0)
+        p.avail = Availability(0.8, final_days=end, **kw)
+        st = make_state([p], {d: {"AAA"} for d in days})
+        p.ros_value = p.mu * sum(p.avail.for_game(j, d) for j, d in enumerate(days))
+        return _games_lost_share(p, st)
+
+    assert lost() == pytest.approx(0)                    # the last days' rest is everyone's
+    assert lost(out_games=2) == pytest.approx(1.8 / 4.72)      # two games gone, of 1 + 4 x 0.80 + 0.52 full ones

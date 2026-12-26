@@ -68,6 +68,12 @@ def preseason_values(client, espn_season: int, scoring: dict) -> dict[str, float
             k = norm_name(e["player"]["fullName"])
             out[k] = fantasy_points(pr, scoring) * min(pr["GP"], 82) / 82
             PRESEASON_PROJ[k] = pr
+    # The projections ESPN still serves for 2022-23 cover about half a season (39 games for the top players;
+    # 69 to 73 in every other year). A games count like that says nothing about who plays: leave it out.
+    top = sorted(out, key=lambda k: -out[k])[:170]
+    if top and np.median([PRESEASON_PROJ[k]["GP"] for k in top]) < 55:
+        for pr in PRESEASON_PROJ.values():
+            pr.pop("GP", None)
     return out
 
 
@@ -233,8 +239,10 @@ def build_world_preseason(H, params: dict, season: str, prev: str, values: dict[
 
 
 def _avail_fn(H, W: World, params, asof: str, season: str, prev: str):
-    """P(plays): games-played rate (this season so far, else last season), x back-to-back rest."""
+    """P(plays): games-played rate (this season so far, else last season), x back-to-back rest and the
+    season's last days."""
     L = H.logs
+    last_days = H.final_days(season)
     cur = L[(L.season == season) & (L.game_date < asof)]
     prv = L[L.season == prev]
     team_games_prev = 82
@@ -264,7 +272,7 @@ def _avail_fn(H, W: World, params, asof: str, season: str, prev: str):
         base = espn_games_blend(base, PRESEASON_PROJ.get(k, {}).get("GP"), n_team)
         f = rest_factor(params, 26 if row is None else (row["age"] if row["age"] == row["age"] else 26),
                         20 if row is None else row["exp_min"], d in W.b2b_days.get(team, set()))
-        return float(np.clip(min(base, 0.97) * f, 0, 1))
+        return float(np.clip(min(base, 0.97) * f * last_days.get(d, 1.0), 0, 1))
     return avail
 
 

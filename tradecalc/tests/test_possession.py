@@ -52,6 +52,21 @@ def test_lineups_follow_minutes():
     assert np.allclose(side.on.sum(axis=1), 5)        # always exactly five on the floor
 
 
+def test_a_finished_seasons_play_by_play_never_answers_for_a_date_inside_it(tmp_path, monkeypatch):
+    from tradecalc.config import load_config
+    from tradecalc.sim import possession
+
+    monkeypatch.setattr(possession, "PBP_DIR", tmp_path / "no raw play-by-play")
+    monkeypatch.setattr(possession, "LIVE", tmp_path)
+    whole = possession.season_counts("2024-25")                              # later seasons learn from all of it
+    assert whole.players.poss_on.sum() > 1_000_000
+    assert possession.season_counts("2024-25", before="2024-10-22") is None  # opening day: nothing's been played
+    assert possession.season_counts("2024-25", before="2024-12-02") is None  # the file can't be cut at a date
+    now = load_config()["league"]["nba_season"]
+    whole.save(tmp_path / f"counts_{now}")                                   # the season being played: its games so far
+    assert possession.season_counts(now, before="2026-12-25") is not None
+
+
 def test_rim_protector_lowers_opponents_make_rate_at_the_rim():
     def rim_fg(eff_ra):
         rng = np.random.default_rng(3)

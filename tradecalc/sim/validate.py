@@ -90,9 +90,11 @@ def coverage(H, params: dict, season: str, prev: str, mondays: list[str], n: int
 
 def history_avail(H, W, params, asof: str, season: str):
     """Backtest availability: a player's games-played rate this season so far (shrunk to 0.85
-    over 10 team games), times the rest-model factor on back-to-backs. No injury report."""
+    over 10 team games), times the rest-model factor on back-to-backs and the season's last days.
+    No injury report."""
     from tradecalc.sim.engine import rest_factor
 
+    last_days = H.final_days(season)
     L = H.logs[(H.logs.season == season) & (H.logs.game_date < asof)]
     tg = H.team_logs[(H.team_logs.season == season) & (H.team_logs.game_date < asof)].groupby("team").size()
     apps = L.assign(key=L.player_name.map(norm_name)).groupby(["key", "team"]).size()
@@ -117,7 +119,7 @@ def history_avail(H, W, params, asof: str, season: str):
             base = in_season_calibration(base, acal, row["exp_min"] if row is not None else None)
         b2b = d in W.b2b_days.get(t, set())
         f = rest_factor(params, row["age"] if row is not None else 26, row["exp_min"] if row is not None else 20, b2b)
-        return float(np.clip(base * f, 0, 1))
+        return float(np.clip(base * f * last_days.get(d, 1.0), 0, 1))
     return avail
 
 

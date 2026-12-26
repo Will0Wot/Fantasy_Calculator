@@ -50,6 +50,15 @@ class History:
         i = np.searchsorted(self.team_logs["game_date"].to_numpy(), d, side="left")
         return self.team_logs.iloc[:i]
 
+    def final_days(self, season: str) -> dict:
+        """model/availability.py final_days() of a past season: teams rest players in its last days."""
+        from datetime import date
+
+        from tradecalc.model.availability import final_days
+
+        last = self.team_logs.loc[self.team_logs["season"] == season, "game_date"].max()
+        return final_days(date.fromisoformat(last))
+
     def pos_of(self, name: str) -> str | None:
         return self.pos.get(norm_name(name))
 

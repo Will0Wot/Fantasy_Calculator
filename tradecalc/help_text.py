@@ -49,7 +49,8 @@ scores in a row without an answer and that team's player catches fire.
    the average beat either one alone.)
 3. **Will he play?** Each player gets a chance of suiting up, built from how often he's played the last two seasons,
    plus any current injury (see the Injuries tab). A player who isn't on today's injury report is very likely to
-   play his next game (about 93% for a typical player), fading back to his usual rate over about six games.
+   play his next game (about 97% for a typical player), fading back to his usual rate over about seven games.
+   In the season's last five days, teams rest healthy players, so everyone's chance drops.
 4. **Who starts?** For each day, it picks your best legal lineup from players whose NBA team plays that day,
    ranked by that day's projections. Bench games don't count, so a crowded night can leave good players on the
    bench. If a starter is ruled out before tip-off, your next-best player with a game fills in, so depth is worth
@@ -58,6 +59,9 @@ scores in a row without an answer and that team's player catches fire.
 
 **Dates:** only days from today onward are projected. Days already played this week use the real points your
 league's site ({_site(cfg)}) recorded.
+
+**Rosters:** each projection covers the team's roster as it is now. Points from later pickups aren't in it, so real
+totals tend to land a little higher.
 
 **Injuries here:** a player who is out counts as 0 until his expected return. A day-to-day player is treated as a
 coin flip for his next game. A player coming back from a major injury gets fewer expected games and a slightly
@@ -117,7 +121,7 @@ times, **possession by possession** (the way RotoBot simulates games), then turn
 **Around the possessions**
 1. **Who suits up.** For every NBA game, each rotation player's chance of playing comes from injuries, the injury
    report, and rest on back-to-backs. Older, heavy-minute players sit more often on the second night. A player who
-   isn't on today's injury report is very likely to play his next game, fading to his usual rate over about six
+   isn't on today's injury report is very likely to play his next game, fading to his usual rate over about seven
    games. Absences stick within a week: a player who misses Monday is likely to miss Wednesday too (measured on
    five seasons of official NBA injury reports). When a star sits in a simulation, his teammates absorb his role in
    that simulation.
@@ -195,9 +199,12 @@ def injuries(cfg) -> str:
      for longer injuries), because return dates usually slip.
    - **Out for the season:** 0% for every remaining game.
    - **Day-to-day:** 50% for his next game (or until the listed return date), then normal.
-   - **Not on the report:** very likely to play his next game (about 93% for a typical player instead of his usual
-     ~80%), fading back to his usual rate over about six games. Rotation players not listed for their next
-     game played it 92% of the time on five seasons of official NBA injury reports.
+   - **Not on the report:** very likely to play his next game (about 97% for a typical player instead of his usual
+     ~84%), fading back to his usual rate over about seven games. On four seasons of official NBA injury reports,
+     fantasy-level players not listed for their next game played it 97% of the time.
+   - **The season's last five days:** teams rest healthy players, who are on no report until that day. In the last
+     four seasons they played 57% of games on the final day and 75% over the four days before it, so everyone's
+     chance drops then.
 2. **What kind of injury.** Each injury is matched to one of about 20 research-based profiles. Each profile sets:
    - typical time out;
    - the chance he returns this season at all;

@@ -155,17 +155,30 @@ multipliers apply in date windows (ramp-up weeks, year-1 / year-2 games effects)
 
 **Not on the injury report** (live only). A player with no injury designation today is much safer for
 his next few games than his season rate says, because rest days and new injuries show up on the report
-first. On the NBA's official reports 2022-23 to 2025-26 (§3.1), rotation players not listed for their
-team's next game played it 92.2% of the time, where the season rate predicted 78.7%, with no
-back-to-back effect (92.2% vs 92.3%). So his chance of missing the $j$-th upcoming team game is scaled:
+first. His chance of missing the $j$-th upcoming team game (0 = next) is scaled:
 
 $$
-1 - a_i(d_j) = \big(1 - a^{\text{rate}}_i(d_j)\big)\,\big[1 - 0.63 \cdot 0.65^{\,j}\big]
+1 - a_i(d_j) = \big(1 - a^{\text{rate}}_i(d_j)\big)\, f_j, \qquad f_0 = 0.17, \quad
+f_j = 1 - 0.48 \cdot 0.70^{\,j-1}
 $$
 
-×0.37 for the next game, then ×0.59, 0.73, 0.83, 0.89, 0.93 (measured: 0.37, 0.62, 0.74, 0.82, 0.88,
-0.94): back to the season rate after about six games. In the engine the back-to-back rest factor goes
-inside the bracket. Backtests have no live status and don't use it.
+* Fitted on the NBA's official reports 2022-23 to 2025-26 (§3.1): every day, the 170 best players who
+  weren't on that afternoon's report, and whether they played their teams' next games
+  (`audit/healthy.py`; `tradecalc healthy-fit` repeats it).
+* They played their next game 97.2% of the time (96.8% to 97.6% by season), where the season rate said 84.3%.
+* The factors: ×0.17 for the next game, then ×0.52, 0.66, 0.76, 0.84, 0.88 (measured: 0.17, 0.52, 0.66, 0.75,
+  0.82, 0.90): back to the season rate after about seven games.
+* The first version (×0.37, then 0.59, 0.73, 0.83 ...) was fitted on every rotation player. Bench players also
+  sit when the coach decides, which made fantasy-level players look riskier than they are (model audit §11).
+
+In the engine the back-to-back rest factor goes inside the first bracket. Backtests have no live status
+and don't use it.
+
+**The season's last days.** Once the standings are settled, teams rest healthy players, who are on no
+report until that day. Seen 1 to 13 days ahead, healthy players played 57% of the games on the season's
+final day and 75% over the four days before it, against 87% in the two weeks before that. So the base rate
+of every player is multiplied by $1 - 0.48$ on the final day and by $1 - 0.20$ on each of the four days
+before it (`final_days`), live and in backtests.
 
 **Second opinion on games**: expected remaining games
 $E_i = \sum_j a_i(d_j)$ are blended with ESPN's projected games played $E^{\text{ESPN}}_i$ (scaled to
@@ -591,10 +604,11 @@ season (6,400–7,000 player-games each, 600 simulations, each engine built only
 | 2025-26 | 10.04 → **10.02** | 12.85 → 12.81 | −1.34 → −0.32 | 79.0% → 80.9% |
 
 Correlation with what happened is the same (0.63–0.68). With availability known in advance, player-weeks
-land inside the 80% range 79–82% of the time. The full audit, re-run on the same code with each engine
-(`docs/model_audit.md` §0), is better with the possession engine on most measures, including preseason league
-rankings (rank correlation 0.75 / 0.54 / 0.57 against 0.52 / 0.21 / 0.06). Speed: about 0.6 s per game
-for 5,000 simulations, and about a minute for every game left in a season at 300.
+land inside the 80% range 78–82% of the time. The full audit with each engine (`docs/model_audit.md` §0) is
+better with the possession engine on most measures, including weekly win chances and trade ranking. Before a
+season it ranks teams about as well as ESPN's own projections (rank correlation 0.55 / 0.26 / 0.17 against
+0.55 / 0.27 / 0.01). Speed: about 0.6 s per game for 5,000 simulations, and about a minute for every game left
+in a season at 300.
 
 ### 2A.5 From game simulations to fantasy projections (`sim/possession/forecast.py`)
 
@@ -675,8 +689,9 @@ percentile, $P(\text{1st})$, $P(\text{top 3})$, $P(\text{last})$, mean rank.
 **Out of sample by construction.** For test season $S \in \{2023\text{-}24, 2024\text{-}25, 2025\text{-}26\}$,
 engine parameters are fitted on $S-2, S-1$; the availability calibration, $\tau$ and $\rho$ were fitted on
 2022-23 only, which is before every test season, and $\beta$ on every season before $S$ (§1.7);
-every prediction uses only data dated before it. A leakage test overwrites all post-date box scores
-with 999 and checks projections are unchanged. Two settings of the league forecast (ESPN anchor,
+every prediction uses only data dated before it. One leakage test overwrites all post-date box scores
+with 999 and checks projections are unchanged; another checks that no play-by-play from after the date is
+returned. Two settings of the league forecast (ESPN anchor,
 ESPN games weight) were chosen on 2023-24, so for those two only 2024-25 and 2025-26 are fully held out.
 
 **Mock leagues.** 12 teams × 13 players, snake draft by ESPN's preseason projection (pick among best 3,
@@ -691,7 +706,9 @@ who appeared in their team's first 5 games, so a star injured on opening night s
 fixing it raised the preseason rank correlation on 2023-24 from 0.29 to 0.51 (ESPN's ranking: 0.55).
 (2) The season-model harness's free-agent pool only contained players who played later that season
 (a look-ahead that flattered free agents); removed. (3) The harness now applies ESPN's projected-games
-blend exactly as the live model does.
+blend exactly as the live model does. (4) Found in December 2026: with no play-by-play before opening day, the
+possession engine fell back to the tested season's saved counts, the whole season it was about to predict.
+Preseason results from October to December 2026 were too good because of it (`docs/model_audit.md` §12).
 
 | Test | Metric |
 |---|---|

@@ -3,13 +3,14 @@
 *Scope: the season model (Matchup tab, Trade builder, Trade finder, quick league forecast), the
 projection engine (Simulate tab, detailed league forecast), the availability/injury layer, and the
 backtest harness itself. Every formula is in `docs/methodology.md`; the raw results are in
-`tradecalc/config/audit.json` (final model), `audit_baseline.json` (original model) and `audit_box.json`
-(final code with the old per-minute engine), and are re-created with `tradecalc audit --baseline`.*
+`tradecalc/config/audit.json` (final model, last run December 25, 2026), `audit_baseline.json` (original model) and
+`audit_box.json` (October 2026's code with the old per-minute engine), and are re-created with `tradecalc audit --baseline`.*
 
 ## 0. October 2026 update: RotoBot-style possession simulator
 
-*The whole audit was re-run twice on the same code: with the new engine (`config/audit.json`) and with the old
-per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
+*The whole audit was run with the new engine and with the old per-minute engine (`config/audit_box.json`), on the same
+code. The Model audit tab shows both. **Corrected December 25, 2026:** the new engine's preseason tests had seen the
+season they were predicting (§12). Its numbers below come from an honest re-run on December's code (`config/audit.json`).*
 
 **What changed**
 1. **Games are simulated possession by possession** (methodology §2A), the way RotoBot describes its game
@@ -21,52 +22,53 @@ per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
    follows that night's projections.
 3. **Availability, measured on five seasons of official injury reports.**
    - A player not on the report plays his next game 92% of the time (his season rate says 79%), fading back over
-     about six games (§1.4).
+     about six games (§1.4). *Refitted in December 2026 on fantasy-level players only: 97% (§11).*
    - In the simulator, absences persist within a week (§2.5).
 4. **Simulator weekly form** was refitted for the new engine (sd 0.30, §2A.3), so its weekly ranges hold.
 5. **Players the simulator barely knows** (§2A.2, §2A.5):
    - Players who missed most of last season get their own older seasons.
    - Rookies phase in over about two games.
 
-**Results on the same code: old per-minute engine vs possession engine**
+**Results: old per-minute engine (October) vs possession engine (corrected in December)**
 
 | Metric | Goal | 2023-24 per-minute | 2023-24 possession | 2024-25 per-minute | 2024-25 possession | 2025-26 per-minute | 2025-26 possession |
 |---|---|---|---|---|---|---|---|
-| Weekly win chances (trade calculator): Brier | lower | 0.229 | 0.224 | 0.228 | 0.224 | 0.233 | 0.230 |
-| Weekly win chances: calibration slope | 1.00 | 0.62 | 0.85 | 1.02 | 1.15 | 0.99 | 1.07 |
-| Trades: slope of real on predicted Δwins | 1.00 | 0.99 | 1.17 | 0.72 | 0.77 | 0.97 | 0.99 |
-| Trades: correlation | higher | 0.51 | 0.53 | 0.41 | 0.45 | 0.49 | 0.50 |
-| ACCEPT trades: predicted gain (wins) | = real | 0.91 | 0.80 | 0.82 | 0.84 | 0.87 | 0.93 |
-| ACCEPT trades: real gain (wins) | higher | 1.04 | 0.96 | 0.86 | 0.84 | 1.05 | 1.00 |
-| DECLINE trades: real gain (wins) |  | −0.82 | −0.85 | −0.32 | −0.45 | −0.63 | −0.61 |
-| Preseason rest-of-season wins: error | lower | 3.06 | 2.83 | 3.30 | 3.06 | 3.20 | 3.04 |
-| Rest-of-season wins after week 6: error | lower | 1.95 | 1.99 | 2.06 | 1.93 | 2.51 | 2.42 |
+| Weekly win chances (trade calculator): Brier | lower | 0.229 | 0.225 | 0.228 | 0.227 | 0.233 | 0.232 |
+| Weekly win chances: calibration slope | 1.00 | 0.62 | 1.05 | 1.02 | 1.11 | 0.99 | 1.02 |
+| Trades: slope of real on predicted Δwins | 1.00 | 0.99 | 1.35 | 0.72 | 0.79 | 0.97 | 1.03 |
+| Trades: correlation | higher | 0.51 | 0.53 | 0.41 | 0.44 | 0.49 | 0.50 |
+| ACCEPT trades: predicted gain (wins) | = real | 0.91 | 0.69 | 0.82 | 0.83 | 0.87 | 0.90 |
+| ACCEPT trades: real gain (wins) | higher | 1.04 | 0.94 | 0.86 | 0.82 | 1.05 | 1.01 |
+| DECLINE trades: real gain (wins) |  | −0.82 | −0.86 | −0.32 | −0.40 | −0.63 | −0.65 |
+| Preseason rest-of-season wins: error | lower | 3.06 | 3.07 | 3.30 | 3.22 | 3.20 | 3.19 |
+| Rest-of-season wins after week 6: error | lower | 1.95 | 2.04 | 2.06 | 1.98 | 2.51 | 2.38 |
 | Plays tonight? (availability): Brier | lower | 0.134 | 0.134 | 0.151 | 0.151 | 0.151 | 0.151 |
-| Simulator, same player-games: per-minute engine error | lower | 10.13 | 10.13 | 10.20 | 10.20 | 10.04 | 10.04 |
-| Simulator, same player-games: possession engine error | lower | 10.09 | 10.09 | 10.18 | 10.18 | 10.02 | 10.02 |
-| Player-weeks inside the simulator's 80% range | 80% | 77% | 80% | 77% | 79% | 80% | 82% |
-| Simulator: weekly matchups, Brier | lower | 0.192 | 0.181 | 0.192 | 0.187 | 0.189 | 0.220 |
-| Simulator: weekly matchups, calibration slope | 1.00 | 1.11 | 1.19 | 1.20 | 1.25 | 1.32 | 0.79 |
-| League forecast preseason: rank correlation | higher | 0.52 | 0.75 | 0.20 | 0.54 | 0.06 | 0.57 |
+| Simulator, same player-games: per-minute engine error | lower | 10.13 | 10.12 | 10.20 | 10.19 | 10.04 | 10.03 |
+| Simulator, same player-games: possession engine error | lower | 10.09 | 10.08 | 10.18 | 10.18 | 10.02 | 10.02 |
+| Player-weeks inside the simulator's 80% range | 80% | 77% | 80% | 77% | 78% | 80% | 82% |
+| Simulator: weekly matchups, Brier | lower | 0.192 | 0.181 | 0.192 | 0.190 | 0.189 | 0.213 |
+| Simulator: weekly matchups, calibration slope | 1.00 | 1.11 | 1.27 | 1.20 | 1.21 | 1.32 | 0.89 |
+| League forecast preseason: rank correlation | higher | 0.52 | 0.55 | 0.20 | 0.26 | 0.06 | 0.17 |
 | (benchmark) ESPN projections' ranking |  | 0.55 | 0.55 | 0.27 | 0.27 | 0.01 | 0.01 |
-| League forecast after week 6: rank correlation | higher | 0.71 | 0.69 | 0.70 | 0.74 | 0.64 | 0.65 |
-| After week 6: teams inside the 80% wins range | 80% | 82% | 81% | 82% | 83% | 77% | 74% |
+| League forecast after week 6: rank correlation | higher | 0.71 | 0.69 | 0.70 | 0.74 | 0.64 | 0.66 |
+| After week 6: teams inside the 80% wins range | 80% | 82% | 81% | 82% | 84% | 77% | 75% |
 
 - **Better in all three seasons:**
   - The trade calculator's weekly win chances (Brier).
-  - Trade ranking (correlation 0.51/0.41/0.49 → 0.53/0.45/0.50).
-  - Preseason league forecasts. They now beat ESPN's own projection ranking every season: 0.75 / 0.54 / 0.57,
-    against 0.55 / 0.27 / 0.01.
-  - Preseason season-wins error.
-  - The simulator's player-game error on identical games (0.02–0.04 points better).
-  - Weekly ranges closer to 80%.
+  - Trade ranking (correlation 0.51/0.41/0.49 → 0.53/0.44/0.50).
+  - Preseason team rankings (0.52/0.20/0.06 → 0.55/0.26/0.17). That's about as good as ESPN's own projections
+    (0.55/0.27/0.01), not better: October's 0.75/0.54/0.57 was wrong (§12).
+  - The simulator's player-game error on identical games (0.01–0.04 points better).
 - **Mixed:**
-  - Trades rated ACCEPT really gained 0.02–0.08 wins less in each season. That's within noise (about 200 such
+  - Trades rated ACCEPT really gained 0.04–0.10 wins less in each season. That's within noise (about 200 such
     trades per season), while overall trade correlation went up.
-  - The simulator's weekly matchups: Brier better in 2023-24 and 2024-25, worse in 2025-26 (0.189 → 0.220,
-    slope 0.79).
+  - The simulator's weekly matchups: Brier better in 2023-24 and 2024-25, worse in 2025-26 (0.189 → 0.213,
+    slope 0.89).
   - Rest-of-season wins after week 6: better in two seasons out of three.
+  - Preseason season-wins error: about the same (3.06/3.30/3.20 → 3.07/3.22/3.19).
+  - Player-weeks inside the 80% range: closer to 80% in 2023-24 and 2024-25, a little over in 2025-26.
 - **Matchup shrink:** with per-game projections, the live matchup shrink β refits to **0.778** (0.745 without).
+  Refitted in December without the leak: 0.77, so it stays (§11).
 
 **Measured directly**
 - **Per-game projections** (next-week player-games, average miss):
@@ -80,7 +82,7 @@ per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
     1.26 / 1.01 / 0.98.
 - **Not on the injury report:** 92.2% played against 78.7% predicted, with no back-to-back effect (92.2% vs
   92.3%). The miss-chance multipliers are 0.37, 0.62, 0.74, 0.82, 0.88, 0.94 for the next six games. Live
-  only, so it's checked on the reports directly, not inside the audit.
+  only, so it's checked on the reports directly, not inside the audit. *Refitted in December 2026 (§11).*
 - **Weekly form** (2022-23, known availability): sd 0.18 held 75% / 46% of player-weeks in the 80% / 50%
   ranges; 0.30 holds 79.5% / 50.3%.
 
@@ -108,14 +110,15 @@ per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
   game (+1.5 and +2.5 a week) in 2024-25 and 2025-26, −0.1 in 2023-24. With real, uncertain availability, its
   bias is −0.3 to −1.2.
 - **2025-26 simulator matchups** were overconfident in the audit's test (slope 0.79), while the paired test on
-  identical rosters gave 0.98. The audit's test redraws rosters each run, so ±0.01 of Brier is noise.
+  identical rosters gave 0.98. The audit's test redraws rosters each run, so ±0.01 of Brier is noise (slope 0.89 in
+  December's run).
 
 ## 1. Summary
 
 - **What works.**
   - Player point projections beat a season-average baseline in every test season.
   - The simulator's ranges are honest.
-  - The simulator's weekly win probabilities are close to calibrated (slope 0.79–1.25 by season).
+  - The simulator's weekly win probabilities are close to calibrated (slope 0.89–1.27 by season).
   - The trade calculator's accounting holds: rosters, drops, free agents, lineups and zero-sum. Every break test passes.
 - **What didn't, and is fixed.**
   - The trade calculator's weekly win chances were badly overconfident: a calibration slope of 0.39–0.49, where 1.0 is honest.
@@ -124,13 +127,15 @@ per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
     - Raw games-played rates were used as probabilities.
     - Two sources of week-to-week variance were missing.
     - Bench players never filled in for a starter who sat.
-  - All three are fixed. Calibration slopes are now 0.85 / 1.15 / 1.07, and ACCEPT trades now predict 0.80–0.93 wins against 0.84–1.00 real.
+  - All three are fixed. Calibration slopes are now 1.05 / 1.11 / 1.02, and ACCEPT trades now predict 0.69–0.90 wins against 0.82–1.01 real.
 - **What still doesn't.**
   - Weekly head-to-head between balanced teams is close to a coin flip for any model; the best Brier is about 0.23.
   - The calculator ranks trades about as well as comparing total rest-of-season value. Its added value is honest magnitudes, not better ordering.
-  - Before the October 2026 update, ESPN's own projections ranked teams slightly better than the simulator
-    before the season. The possession simulator now beats them in all three seasons (§0).
+  - Before the season, the app ranks teams about as well as ESPN's own projections, not better. October's version of
+    this report said it beat them in all three seasons; that test had seen the future (§12). From week 6 on it does
+    better than ESPN's projections plus the wins so far (0.69 / 0.74 / 0.66 against 0.64 / 0.67 / 0.54).
 - **Bugs found.**
+  - Preseason tests used the coming season's own play-by-play, so their results were too good (found December 2026, §12).
   - A crash in the live app. With the new availability calibration on, `build_state` reused the name `team_played` for an int inside the player loop. It never reached users, but would have on the first refresh.
   - Two backtest bugs that misreported accuracy:
     - The preseason world dropped players who were injured on opening night.
@@ -153,7 +158,7 @@ per-minute engine (`config/audit_box.json`). The Model audit tab shows both.*
 
 ## 3. Trying to break it
 
-Thirteen adversarial tests (`audit/breaks.py`, run in CI by `tests/test_breaks.py`), all passing:
+Fourteen adversarial tests (`audit/breaks.py`, run in CI by `tests/test_breaks.py`), all passing:
 
 | Test | Result |
 |---|---|
@@ -169,7 +174,8 @@ Thirteen adversarial tests (`audit/breaks.py`, run in CI by `tests/test_breaks.p
 | A superteam | > 99.9% |
 | One 80-point game from a 20-point player | projection 20 → 28.6 (passes the < 30 test, see §7) |
 | 2-for-1 trades create no phantom value | equal to the same roster change without trading |
-| No peeking at the future | box scores after the date set to 999: projections identical |
+| No peeking at the future (box scores) | every box score after the date set to 999: projections identical |
+| No peeking at the future (play-by-play, added December 2026) | none returned before opening day; at midseason, only the games played (§12) |
 
 The break tests didn't find the real bugs. Reading the code and the backtests did (§1).
 
@@ -177,25 +183,25 @@ The break tests didn't find the real bugs. Reading the code and the backtests di
 
 | Metric | Goal | 2023-24 original | 2023-24 final | 2024-25 original | 2024-25 final | 2025-26 original | 2025-26 final |
 |---|---|---|---|---|---|---|---|
-| Weekly win chances (trade calculator): Brier | lower | 0.238 | 0.224 | 0.244 | 0.224 | 0.239 | 0.230 |
-| Weekly win chances: calibration slope | 1.00 | 0.39 | 0.85 | 0.41 | 1.15 | 0.49 | 1.07 |
-| Trades: slope of real on predicted Δwins | 1.00 | 0.71 | 1.17 | 0.45 | 0.77 | 0.62 | 0.99 |
-| Trades: correlation | higher | 0.48 | 0.53 | 0.41 | 0.45 | 0.50 | 0.50 |
-| ACCEPT trades: predicted gain (wins) | = real | 1.19 | 0.80 | 1.29 | 0.84 | 1.40 | 0.93 |
-| ACCEPT trades: real gain (wins) | higher | 0.97 | 0.96 | 0.81 | 0.84 | 1.06 | 1.00 |
-| DECLINE trades: real gain (wins) |  | −0.66 | −0.85 | −0.32 | −0.45 | −0.65 | −0.61 |
-| Preseason rest-of-season wins: error | lower | 3.18 | 2.83 | 3.35 | 3.06 | 3.18 | 3.04 |
-| Rest-of-season wins after week 6: error | lower | 2.14 | 1.99 | 2.26 | 1.93 | 2.41 | 2.42 |
+| Weekly win chances (trade calculator): Brier | lower | 0.238 | 0.225 | 0.244 | 0.227 | 0.239 | 0.232 |
+| Weekly win chances: calibration slope | 1.00 | 0.39 | 1.05 | 0.41 | 1.11 | 0.49 | 1.02 |
+| Trades: slope of real on predicted Δwins | 1.00 | 0.71 | 1.35 | 0.45 | 0.79 | 0.62 | 1.03 |
+| Trades: correlation | higher | 0.48 | 0.53 | 0.41 | 0.44 | 0.50 | 0.50 |
+| ACCEPT trades: predicted gain (wins) | = real | 1.19 | 0.69 | 1.29 | 0.83 | 1.40 | 0.90 |
+| ACCEPT trades: real gain (wins) | higher | 0.97 | 0.94 | 0.81 | 0.82 | 1.06 | 1.01 |
+| DECLINE trades: real gain (wins) |  | −0.66 | −0.86 | −0.32 | −0.40 | −0.65 | −0.65 |
+| Preseason rest-of-season wins: error | lower | 3.18 | 3.07 | 3.35 | 3.22 | 3.18 | 3.19 |
+| Rest-of-season wins after week 6: error | lower | 2.14 | 2.04 | 2.26 | 1.98 | 2.41 | 2.38 |
 | Plays tonight? (availability): Brier | lower | 0.147 | 0.134 | 0.164 | 0.151 | 0.165 | 0.151 |
-| Simulator, same player-games: per-minute engine error | lower | – | 10.13 | – | 10.20 | – | 10.04 |
-| Simulator, same player-games: possession engine error | lower | – | 10.09 | – | 10.18 | – | 10.02 |
-| Player-weeks inside the simulator's 80% range | 80% | 77% | 80% | 77% | 79% | 80% | 82% |
-| Simulator: weekly matchups, Brier | lower | 0.175 | 0.181 | 0.191 | 0.187 | 0.204 | 0.220 |
-| Simulator: weekly matchups, calibration slope | 1.00 | 0.94 | 1.19 | 0.90 | 1.25 | 0.82 | 0.79 |
-| League forecast preseason: rank correlation | higher | 0.42 | 0.75 | 0.08 | 0.54 | 0.11 | 0.57 |
+| Simulator, same player-games: per-minute engine error | lower | – | 10.12 | – | 10.19 | – | 10.03 |
+| Simulator, same player-games: possession engine error | lower | – | 10.08 | – | 10.18 | – | 10.02 |
+| Player-weeks inside the simulator's 80% range | 80% | 77% | 80% | 77% | 78% | 80% | 82% |
+| Simulator: weekly matchups, Brier | lower | 0.175 | 0.181 | 0.191 | 0.190 | 0.204 | 0.213 |
+| Simulator: weekly matchups, calibration slope | 1.00 | 0.94 | 1.27 | 0.90 | 1.21 | 0.82 | 0.89 |
+| League forecast preseason: rank correlation | higher | 0.42 | 0.55 | 0.08 | 0.26 | 0.11 | 0.17 |
 | (benchmark) ESPN projections' ranking |  | 0.55 | 0.55 | 0.27 | 0.27 | 0.01 | 0.01 |
-| League forecast after week 6: rank correlation | higher | 0.71 | 0.69 | 0.70 | 0.74 | 0.66 | 0.65 |
-| After week 6: teams inside the 80% wins range | 80% | 83% | 81% | 88% | 83% | 80% | 74% |
+| League forecast after week 6: rank correlation | higher | 0.71 | 0.69 | 0.70 | 0.74 | 0.66 | 0.66 |
+| After week 6: teams inside the 80% wins range | 80% | 83% | 81% | 88% | 84% | 80% | 75% |
 
 Both columns use the fixed backtest harness, so the differences come from the model alone. With
 the old harness, the preseason league forecast looked much worse: rank correlation 0.29 on 2023-24.
@@ -205,15 +211,15 @@ the old harness, the preseason league forecast looked much worse: rank correlati
 1. **Player projections.** Per-game error is 9.5–9.7 fantasy points, against 9.9–10.1 for a "season average
    blended with last season" baseline, in all three seasons. Every component helps when tested on
    its own. For example, removing injury and teammate-absence information raises the bias from about 0 to −1.9.
-2. **Simulator ranges.** With the possession engine, 80–82% of player-games and 79–82% of player-weeks land
+2. **Simulator ranges.** With the possession engine, 79–82% of player-games and 78–82% of player-weeks land
    inside the 80% range.
-3. **Simulator matchups.** Brier 0.18–0.22, calibration slope 0.79–1.25 (§0).
+3. **Simulator matchups.** Brier 0.18–0.21, calibration slope 0.89–1.27 (§0).
 4. **Rest-of-season FPPG blend.** (k·prior + n·live)/(k+n) beats the prior alone, last season alone and
    this season alone at every sample size. The error is flat for k between 6 and 9, so k stays at 6.
 5. **Accounting.** Every property and break test passes. Trade deltas are exactly zero-sum in a two-team
    league, and a trade followed by its reverse cancels.
-6. **The verdict is useful.** ACCEPT trades really gained 0.86–1.05 wins on average, and DECLINE trades lost
-   0.32–0.82.
+6. **The verdict is useful.** ACCEPT trades really gained 0.82–1.01 wins on average, and DECLINE trades lost
+   0.40–0.86.
 
 ## 6. What didn't work, and what was changed
 
@@ -315,12 +321,13 @@ the loaded modules, and a changed file reloads them.
 
 1. **Weekly matchups are inherently close to coin flips.** Brier is about 0.23 against 0.25 for always saying 50%.
    The model's probabilities are now honest, but they'll never be extreme.
-2. **Trade ranking.** The correlation of predicted with real Δwins (0.41–0.51) equals that of simply comparing
-   total rest-of-season value (0.48–0.51). Most of the outcome is noise: injuries and hot streaks after
+2. **Trade ranking.** The correlation of predicted with real Δwins (0.44–0.53) is about that of simply comparing
+   total rest-of-season value (0.46–0.51). Most of the outcome is noise: injuries and hot streaks after
    the trade. Treat the verdict as "is the price fair", and the size of the number as an honest estimate.
-3. **Preseason rankings: fixed by the possession simulator.** The per-minute simulator (0.52 / 0.21 / 0.06)
-   was close to ESPN's projection ranking (0.55 / 0.27 / 0.01) but not better. The possession simulator ranks
-   teams at 0.75 / 0.54 / 0.57, better than ESPN in every season. By week 6 both are at 0.65–0.74.
+3. **Preseason rankings are no better than ESPN's.** The possession simulator ranks teams at 0.55 / 0.26 / 0.17
+   before the season, against 0.55 / 0.27 / 0.01 for ESPN's projections. This section used to call it fixed, at
+   0.75 / 0.54 / 0.57; that test had seen the future (§12). By week 6 it's at 0.66–0.74, ahead of ESPN's projections
+   plus the wins so far (0.54–0.67).
 4. **Simulator team totals ran 2–4% low with the per-minute engine** (−34 to −72 points a week on random
    fantasy rosters). The possession engine's are close: −27, +18 and +1 points a week in 2023-24, 2024-25 and
    2025-26 (it is calibrated to league stat totals). The per-minute engine's remain low; it is no longer the default.
@@ -472,3 +479,97 @@ downstream got worse.
 
 Sixteen injured or older players who would have been drop candidates are now kept with a reason, among them
 Butler, Ingram, Suggs, Kawhi Leonard, Tyrese Haliburton and Damian Lillard.
+
+## 11. December 2026: weekly projections that ran low
+
+**What was wrong.** In weeks 2–9 of 2026-27, teams scored 50 points a week more than the app had projected
+on Monday (about 4%). Two causes:
+
+- **Healthy players were expected to sit too often.** Players ESPN listed as active were given a 90% chance per
+  game over the week, and played 94%. The 92% behind that rule (§0) had been measured on every NBA rotation
+  player. Bench players also sit when the coach decides, so fantasy-level players looked riskier than they are.
+- **Pickups.** A projection covers the roster as it is. Teams then added 2.8 players a week, worth 93 points,
+  and dropped players still projected for 66.
+
+**What changed**
+1. **Healthy players' next games**, refitted on the 170 best players only: a chance of missing the next game of
+   0.17× the season rate's (was 0.37×), back to normal after about seven games (methodology §1.4).
+2. **The season's last five days.** Teams rest healthy players then, and nothing in the model knew. In all four
+   seasons healthy players played only 51–71% of their games on the final day and 71–80% over the four days
+   before. Week 24's projections drop by about a fifth; no other week changes.
+3. **2022-23's projected games are ignored.** ESPN's saved projections for that season cover about half a season
+   (39 games a player; 69 to 73 in other years), which made its players look fragile. It's only used for fitting.
+
+`tradecalc healthy-fit` repeats the fit and the check on single games.
+
+**Results: teams' weekly totals, seen on Monday.** Past seasons: six mock 12-team leagues drafted every Monday from
+what was known that afternoon, injury report included, and scored with real box scores (weeks 2–24). This season:
+the real rosters. None of this season's results were used in the fit. The past-season rows use the season model alone,
+so the leak in §12 doesn't touch them.
+
+| | Average gap (real − projected) | Typical miss | Inside the 80% range | Win chances: Brier |
+|---|---|---|---|---|
+| 2022-23 | +36 → **+26** | 113.1 → **104.9** | 77% → 79% | 0.2027 → **0.2019** |
+| 2023-24 | +35 → **+27** | 111.7 → **108.1** | 77% → 78% | 0.2020 → **0.2009** |
+| 2024-25 | −4 → −12 | 104.0 → **99.2** | 82% → 82% | 0.1973 → **0.1968** |
+| 2025-26 | +4 → −6 | 109.5 → **104.3** | 77% → 78% | 0.1894 → **0.1891** |
+| 2026-27, weeks 2–9 | +50 → **+32** | 96.3 → **90.6** | | 0.2221 → 0.2212 |
+
+- **Fitted on earlier seasons only,** the typical miss is 108.4, 99.9 and 104.4 in the last three seasons: the same gain.
+- **During the week** (Tuesday to Sunday), the typical miss on the points still to come fell from 64.4 to 61.0 in past
+  seasons, and win chances improved on every day of the week. This season: average gap +20 → +4, miss 61.2 → 59.0.
+- **Single games,** fitted on earlier seasons only: the chances' squared error is lower for this week's games, next
+  week's and those 4–8 weeks out in 8 of 9 season and window pairs (2023-24's next week is 0.5% worse).
+- **The whole audit, before and after** (same data and mock leagues, without the leak in §12):
+  - Weekly win chances over four seasons: Brier 0.2309 → 0.2302 (95% range of the change: −0.0013 to 0.0000).
+  - All of the gain is in the final week (0.2776 → 0.2654). In the three test seasons, no other week's win chances
+    move by more than 0.3 points.
+  - Trades, season wins, the simulator and the league forecast are unchanged within noise. All 14 break tests pass.
+
+**Tried and rejected**
+- **Games lost building up from mid-season.** Healthy players do miss more games the further ahead you look, as long
+  injuries add up. Counting that made single games 4–8 weeks out more accurate (squared error 0.5% to 2.1% lower than
+  now) and win chances that far ahead slightly better (Brier 0.2368 against 0.2380; 0.2387 before), but it made teams'
+  totals too low from three weeks out (by 44 to 52 points a week): managers replace players who are out for long. On
+  mock teams that swap injured players every Monday, the version kept has the smaller typical miss (141 points a week
+  against 145; 151 before).
+- **Adding points for pickups** to weeks that haven't started. About 25 points a team would remove most of what's left
+  of this season's gap, but that rests on eight weeks of one league and can't be checked on earlier seasons. It would be
+  the same for both teams, so no win chance would change, and the total would no longer be the roster's own. The app
+  already counts every pickup the next morning.
+
+**Still open**
+- Before a week starts, real totals should still run about 2% above the projection, because of pickups.
+- Single games more than a month away are still 3 to 7 points too likely to be played (see above).
+- The matchup shrink β stays at 0.778. Refitted on the new results it comes out at 0.77, with a 95% range of 0.69 to
+  0.85 (resampling whole mock leagues), and the win chances would be equally accurate.
+
+## 12. December 2026: preseason tests that had seen the future
+
+**What was wrong.** A test on a past season may only use what was known on the day. Before opening day there's no
+play-by-play yet, and the simulator then fell back to a saved file of the season's counts: the whole season it was
+about to predict. On a computer without the raw play-by-play files, the same happened on any date. The existing
+no-peeking test only covered box scores.
+
+**What it touched.** Past-season predictions made before week 1, since the possession simulator arrived in October 2026.
+- Predictions from weeks 6 and 12 are identical with and without the leak.
+- The live app was never affected: there, the games to come haven't been played yet.
+- The Forecast tests tab was last run before the possession simulator, so its numbers stand.
+
+**Corrected results** (October's report → honest re-run on December's code)
+
+| | 2023-24 | 2024-25 | 2025-26 |
+|---|---|---|---|
+| Ranking teams before the season: rank correlation | 0.75 → **0.55** | 0.54 → **0.26** | 0.57 → **0.17** |
+| The same for ESPN's own projections | 0.55 | 0.27 | 0.01 |
+| Season wins predicted before the season: error | 2.83 → **3.07** | 3.06 → **3.22** | 3.04 → **3.19** |
+| Weekly win chances: Brier | 0.224 → **0.225** | 0.224 → **0.227** | 0.230 → **0.232** |
+
+So before a season the app ranks teams about as well as ESPN's projections, not better. The possession simulator still
+beats the old per-minute engine in all three seasons on weekly win chances (by less than reported) and on trade ranking.
+
+**What changed**
+- A finished season's counts are never used for a date inside that season (`sim/possession/__init__.py`).
+- A unit test and a break test (§3) now guard it.
+- The numbers in §0, §1, §4, §5 and §8, in methodology §2A.4 and on the Model audit tab come from the honest re-run.
+- No live setting changes. The matchup shrink β, fitted on these tests, refits to 0.77 against 0.778 in use (§11).

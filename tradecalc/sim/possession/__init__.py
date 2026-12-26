@@ -6,7 +6,8 @@ model_for(season, asof, pos_of) builds the model as of a date:
   tables from the two seasons before `season` (never the simulated season: no peeking).
 Play-by-play counts come from raw play-by-play when it is on this machine (data/pbp/), otherwise
 from committed count files: data/seed/pbp_counts_<season>_* (finished seasons) and
-data/possession/counts_<season>_* (the live season, refreshed daily by `tradecalc possession`).
+data/possession/counts_<season>_* (the live season, refreshed daily by `tradecalc possession`). Only raw
+play-by-play can be cut at a date inside a finished season; without it, backtests use earlier seasons alone.
 """
 from __future__ import annotations
 
@@ -36,11 +37,14 @@ def season_counts(season: str, before: str | None = None):
     E, PL = load_events(PBP_DIR, season, before)
     if len(E):
         return counts(E, PL)
+    # The count files can't be cut at a date. The season being played has only its games so far; a finished
+    # season's file has all of them, so it's no answer to "before": the games to come would be in it.
+    # (Until December 2026 it was used, and preseason backtests saw the season they were predicting.)
+    if before is not None and season != load_config()["league"]["nba_season"]:
+        return None
     for base in (LIVE / f"counts_{season}", SEED / f"pbp_counts_{season}"):
         c = Counts.load(base)
         if c is not None:
-            if before is not None and getattr(c, "asof", None) and c.asof > before:
-                continue
             return c
     return None
 
