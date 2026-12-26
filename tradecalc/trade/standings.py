@@ -79,7 +79,7 @@ def _team_form(state, n, rng) -> dict:
 
 def _weekly_scores_engine(state, week, world, coaches_now, n, seed, layer=None, week_index: int = 0) -> dict[int, np.ndarray]:
     from tradecalc.model.names import norm_name
-    from tradecalc.sim.engine import fantasy_week, live_avail, simulate_games
+    from tradecalc.sim.engine import fantasy_week, live_avail, roster_shares, simulate_games
     from tradecalc.teams import to_nba
     from tradecalc.trade.lineup import slot_list
 
@@ -105,7 +105,8 @@ def _weekly_scores_engine(state, week, world, coaches_now, n, seed, layer=None, 
     sims = simulate_games(world, games, avail, n=n, seed=seed, interest=set(elig))
     if layer is not None:
         layer.apply(sims, week_index)
-    res = fantasy_week(sims, rosters, days, slot_list(cfg), elig, cfg["roster"]["slot_eligibility"], n)
+    res = fantasy_week(sims, rosters, days, slot_list(cfg), elig, cfg["roster"]["slot_eligibility"], n,
+                       spots=roster_shares(state, days))
     return {tid: res.totals[tid] + (state.banked(tid, week)[0] if hasattr(state, "banked") else 0.0)
             for tid in state.rosters}
 

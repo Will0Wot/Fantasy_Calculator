@@ -145,8 +145,9 @@ def apply(players: dict, season: str, today: date, weight: float, key_of, scorin
 
 def apply_df(players: dict, df: pd.DataFrame, today: date, weight: float, key_of) -> int:
     """Give each player a per-game projection for the simulated games still ahead:
-    (1 - weight) * season-model average + weight * that game's simulation. Returns how many players
-    got one."""
+    (1 - weight) * season-model average + weight * that game's simulation. The simulation already eases
+    in a player coming back from an absence (World.on_day); the average is eased in here. Returns how
+    many players got one."""
     if weight <= 0 or not len(df):
         return 0
     df = df[df.date >= today.isoformat()]
@@ -165,7 +166,7 @@ def apply_df(players: dict, df: pd.DataFrame, today: date, weight: float, key_of
             avg = float(np.mean(list(games.values())))
             level = lam * avg + (1 - lam) * p.mu
             games = {d: fp * level / avg for d, fp in games.items()} if avg > 0 else {}
-        p.mu_by_date = {date.fromisoformat(d): (1 - weight) * p.mu + weight * fp for d, fp in games.items()
-                        if np.isfinite(fp)}
+        days = {date.fromisoformat(d): fp for d, fp in games.items() if np.isfinite(fp)}
+        p.mu_by_date = {d: (1 - weight) * p.mu * p.comeback_on(d) + weight * fp for d, fp in days.items()}
         done += 1
     return done

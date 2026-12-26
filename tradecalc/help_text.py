@@ -65,11 +65,13 @@ scores in a row without an answer and that team's player catches fire.
 league's site ({_site(cfg)}) recorded.
 
 **Rosters:** each projection covers the team's roster as it is now. Points from later pickups aren't in it, so real
-totals tend to land a little higher.
+totals tend to land a little higher. A team can only hold an extra player while someone sits in its IR slot, so
+once its injured players are due back, its least valuable player stops counting: somebody will have to go.
 
-**Injuries here:** a player who is out counts as 0 until his expected return. A day-to-day player is treated as a
-coin flip for his next game. A player coming back from a major injury gets fewer expected games and a slightly
-lower projection for his first year back.
+**Injuries here:** a player who is out counts as 0 until his expected return, and then starts a little below his
+usual level (more after a longer absence). A day-to-day player is treated as a coin flip for his next game. A
+player coming back from a major injury gets fewer expected games and a slightly lower projection for his first
+year back.
 
 For a more detailed game-by-game simulation of any matchup, use the **Simulate** tab.
 """
@@ -132,7 +134,9 @@ times, **possession by possession** (the way RotoBot simulates games), then turn
 2. **How the game goes.** Each game gets a final margin (blowouts send starters to the bench early) and a pace
    (fast games mean more stats for everyone).
 3. **Minutes.** Recent minutes, plus a share of any absent teammate's minutes (mostly to the same position), plus
-   blowout effects. The team total always adds up to a real game's 240.
+   blowout effects. The team total always adds up to a real game's 240. The end of the bench doesn't get into every
+   game, and gives up minutes first when everyone is healthy. A player who has been out for a while joins his team's
+   rotation on the day he may be back, with fewer minutes at first.
 4. **Usage follows the lineup.** When a teammate sits, the players on the floor share his shots and passes, so the
    remaining stars get more touches.
 5. **Form.** Each player gets a hot/cold factor for the week, so his good and bad nights cluster the way they do
@@ -216,12 +220,17 @@ def injuries(cfg) -> str:
 
    For example, after an Achilles tear: about 75% return, with about 20% lower production and 20% fewer games in
    year one. After an ankle sprain: almost no lasting effect.
-3. **Easing back in.** For the first 1–4 weeks after returning, output is reduced, reflecting minutes limits.
+3. **Easing back in.** A player starts below his usual points and minutes: about 10% below after a few missed games,
+   30% below after 30 or more. The gap closes over roughly a third of the time he was out (measured on 1,155 returns
+   over four seasons).
 4. **Injury history.** Players coming back from last season's major injuries are found through ESPN's
    preseason notes, long absences in last season's box scores, the app's own injury log (it builds up all season),
    and anything you add below.
-5. **No double counting.** A player's normal games-played rate leaves out his one big absence each season, because
-   the injury profile already accounts for it.
+5. **No double counting.** A player's normal games-played rate leaves out his one big absence in each past season,
+   because the injury profile already accounts for it. This season, one absence counts for at most 20 missed games,
+   and the injury's own first-year cut fades out as he misses games.
+6. **His roster spot.** A team can hold an extra player only while someone sits in its IR slot. Once its injured
+   players are due back, the least valuable player stops counting in later weeks.
 
 **Columns:** *Now / +30 / +90 days* show his chance to play his team's next game on or after that date, so you can
 see a player's expected return.

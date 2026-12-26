@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from tradecalc.trade.lineup import due_back, next_drops
 from tradecalc.trade.matchup import season_outlook, season_outlook_mc
 
 
@@ -49,7 +50,9 @@ class TradeResult:
 def apply_trade(trade: Trade, rosters: dict[int, list[int]], state) -> tuple[dict[int, list[int]], dict]:
     """Post-trade rosters. Each team keeps its active roster (non-IR) at full size: the side
     with too many active players drops its lowest-ROS ones; the side with too few signs the
-    best free agents. Incoming OUT players go to a free IR slot if the team has one."""
+    best free agents. Incoming OUT players go to a free IR slot if the team has one; a team that would
+    have to drop someone moves an injured player of its own there first. When he's back, the roster-spot
+    rule (lineup.roster_spots) takes a player off the team again."""
     new = {t: list(r) for t, r in rosters.items()}
     new[trade.you] = [p for p in new[trade.you] if p not in trade.give] + list(trade.get)
     new[trade.partner] = [p for p in new[trade.partner] if p not in trade.get] + list(trade.give)
@@ -62,8 +65,12 @@ def apply_trade(trade: Trade, rosters: dict[int, list[int]], state) -> tuple[dic
         for p in incoming:
             if len(ir) < n_ir and state.ir_eligible(p):
                 ir.add(p)
-        active = [p for p in new[team] if p not in ir]
         target = state.active_size
+        hurt = sorted((p for p in new[team] if p not in ir and state.ir_eligible(p)),
+                      key=lambda p: due_back(state.players[p], state), reverse=True)
+        while hurt and len(ir) < n_ir and len(new[team]) - len(ir) > target:
+            ir.add(hurt.pop(0))
+        active = [p for p in new[team] if p not in ir]
         if len(active) > target:
             drop = sorted(active, key=lambda i: state.players[i].ros_value)[: len(active) - target]
             new[team] = [p for p in new[team] if p not in drop]
@@ -80,7 +87,7 @@ def _verdict(d: float, cfg) -> str:
     return "ACCEPT" if d >= t["verdict_accept"] else "DECLINE" if d <= t["verdict_decline"] else "FAIR-ISH"
 
 
-def _drivers(trade: Trade, moves: dict, you: "TeamDelta", state) -> list[str]:
+def _drivers(trade: Trade, moves: dict, you: "TeamDelta", state, after: dict | None = None) -> list[str]:
     P = state.players
     out = []
     ds = you.starts_after - you.starts_before
@@ -103,6 +110,9 @@ def _drivers(trade: Trade, moves: dict, you: "TeamDelta", state) -> list[str]:
             out.append(f"{who} drop {P[i].name} ({P[i].mu:.1f})")
         for i in added:
             out.append(f"{who} add FA {P[i].name} ({P[i].mu:.1f})")
+        later, day = next_drops(after[team], state) if after else ([], None)
+        if later and day > state.today:
+            out.append(f"{who} drop {', '.join(P[i].name for i in later)} once IR has to be emptied (about {day:%b %d})")
     return out
 
 
@@ -120,7 +130,7 @@ def evaluate(trade: Trade, state, precise: bool = False, mc_sims: int | None = N
                                  weeks_before=b["weeks"], weeks_after=a["weeks"])
     you = deltas[trade.you]
     return TradeResult(trade, you, deltas[trade.partner], _verdict(you.d_wins, state.cfg),
-                       _drivers(trade, moves, you, state))
+                       _drivers(trade, moves, you, state, after))
 
 
 def format_result(r: TradeResult, state) -> str:

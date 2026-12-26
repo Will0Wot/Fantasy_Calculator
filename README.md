@@ -48,6 +48,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | `tradecalc track [--excel FILE]` | Season tracker: record today's predictions and fill in finished weeks' results (`tracking/<season>/`) |
 | `tradecalc injury-reports [--season S]` | Download and parse the NBA's official 5 PM injury report for every past game day (needs `pdfplumber`) |
 | `tradecalc healthy-fit` | How often healthy players really played on those seasons, against the model's chances (about 20 s) |
+| `tradecalc returns-check` | Players coming back from an injury on those seasons: games, points, their team's minutes, and the roster spot it costs (about 30 s) |
 
 ## App
 

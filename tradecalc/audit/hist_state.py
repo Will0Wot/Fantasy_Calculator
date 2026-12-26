@@ -20,7 +20,9 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from tradecalc.model.availability import Availability, calibrated_rate, espn_games_blend, final_days
+from tradecalc.model.availability import (Availability, absences, calibrated_rate, counted_games, espn_games_blend,
+                                          final_days)
+from tradecalc.model.injury import load_profiles
 from tradecalc.model.names import norm_name
 from tradecalc.model.values import LeagueState, PlayerState
 from tradecalc.model.variance import shrunk_sigma
@@ -170,6 +172,7 @@ def player_table(ctx: SeasonCtx, cfg, today: date, rostered: dict) -> pd.DataFra
     stats["mins5"] = before.groupby("key")["min"].apply(lambda x: x.tail(5).mean())
     mu_live = _season_mu(ctx, stats, m)
     first_team = ctx.logs.groupby("key")["team"].first()
+    played_on = {k: set(g) for k, g in before.groupby("key")["d"]}
     known = set(stats.index) | set(ctx.proj_fp) | set(rostered)
     team_dates = _team_dates(ctx)
     team_played = {t: sum(1 for x in ds if x < today) for t, ds in team_dates.items()}
@@ -185,7 +188,10 @@ def player_table(ctx: SeasonCtx, cfg, today: date, rostered: dict) -> pd.DataFra
         tp = team_played.get(team, 0)
         if m.get("availability_calibration"):
             mins = float(stats.mins[k]) if n else PRESEASON_PROJ.get(k, {}).get("MIN")
-            base = min(calibrated_rate(rate_prev, n, tp, m["availability_calibration"], mins), m["availability_cap"])
+            # one long absence counts once he's back; a player still out has no return date here, so his keeps counting
+            ended, _ = absences(played_on.get(k, ()), [x for x in team_dates[team] if x < today])
+            tg = counted_games(tp, max((g for g, _ in ended), default=0), load_profiles().long_absence_games)
+            base = min(calibrated_rate(rate_prev, n, tg, m["availability_calibration"], mins), m["availability_cap"])
         else:
             base = min((10 * rate_prev + n) / (10 + max(tp, n)), m["availability_cap"]) if tp else min(rate_prev, m["availability_cap"])
         base = espn_games_blend(base, ctx.proj_gp.get(k), tp, m["availability_cap"])   # as the live model does

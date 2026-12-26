@@ -345,14 +345,20 @@ with tab_match:
         st.caption(f"Monte Carlo: {p_win_monte_carlo(d1, d2, state, cfg['trade']['monte_carlo_sims']):.1%}")
 
     def lineup_df(d):
+        from tradecalc.trade.lineup import next_drops
+
         rows = []
-        for pid, g, sa in zip(d.lineup.ids, d.lineup.g, d.lineup.sum_a):
+        gone, day = next_drops(d.lineup.ids, state)      # who loses his roster spot when an injured player is back
+        points = (d.lineup.q_day * d.lineup.mu_day).sum(axis=1)
+        for pid, g, pts in zip(d.lineup.ids, d.lineup.g, points):
             p = P[pid]
+            notes = p.flags + ([f"no roster spot once the injured are back (about {day:%b %d}): worth the least from then on"]
+                               if pid in gone and day <= wk.end else [])
             rows.append({"Player": p.name, "Team": p.pro_team, "Pos": "/".join(p.positions), "Role": p.role,
                          "MIN": p.minutes, "FPPG": p.mu,
                          "Games left": state.cal.team_games_in_week(p.pro_team, wk, from_day=state.today),
                          "Week games": state.cal.team_games_in_week(p.pro_team, wk), "Starts": round(float(g), 1),
-                         "Exp. pts": sa * p.mu, "Notes": "; ".join(p.flags)})
+                         "Exp. pts": pts, "Notes": "; ".join(notes)})
         return pd.DataFrame(rows).sort_values("Exp. pts", ascending=False)
 
     fmt = {"FPPG": "{:.1f}", "MIN": "{:.1f}", "Exp. pts": "{:.0f}", "Starts": "{:.1f}"}
