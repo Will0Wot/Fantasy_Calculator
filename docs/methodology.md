@@ -315,8 +315,13 @@ $$
 \Delta = \Delta P(\text{win } w) + \Delta\, \mathbb E[\text{wins after } w \mid \text{move kept}] + C_{\text{claim}}
 $$
 
-and the best is taken if $\Delta > 0.005$; repeated up to the league's pickup limit (ESPN:
-1 per matchup). The second term stops one-week rentals that cost more later than they win now.
+and the best is taken if $\Delta > 0.005$; repeated, on the same day or later, while the team has pickups left. The
+second term stops one-week rentals that cost more later than they win now.
+
+**Pickup limit.** ESPN's usual limit depends on the days with NBA games. With $L$ pickups for a week with games every
+day and $g$ days with games, a team gets $\lfloor L\,g/7 + \tfrac12 \rfloor$ that week, waiver claims included, to use on
+any days. Here $L = 7$: 7 in a full week, 6 in a week with a day off. The plan starts from what ESPN says the team has
+already used. (In weeks 1 to 9 of 2026-27 the most any team used was exactly the number of days with games, every week.)
 
 **Waiver claims.** A dropped player $x$ goes on waivers, and a rival claims him if he would be the
 best player available. With $v$ = rest-of-season value and $v^\ast$ = the best free agent's value after

@@ -56,7 +56,8 @@ class LeagueSettings:
     regular_season_weeks: int = 0
     weeks: list = field(default_factory=list)            # [(number, first day, last day)] if the platform says
     tie_value: float = 0.5
-    moves_per_week: int | None = None     # pickups per matchup; None = no limit
+    moves_per_week: float | None = None   # pickups per matchup; None = no limit
+    moves_scaled: bool = False            # moves_per_week is for 7 days with NBA games: a week with a day off allows fewer
     lineup_lock: str = "daily"            # daily | weekly
     playoffs: bool = False
     notes: list = field(default_factory=list)            # caveats for the user, e.g. ignored scoring rules

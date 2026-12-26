@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tradecalc.trade.streaming import describe, league_summary, plan, streamer_table
+from tradecalc.trade.streaming import describe, league_summary, pickups_left, plan, streamer_table, week_limit
 
 
 def _pct(p):
@@ -25,17 +25,24 @@ def render(st, state, ME: int, team_ids: list[int], team_label: dict) -> None:
     week = c1.selectbox("Week", weeks, format_func=lambda w: f"Week {w.number}: {w.start:%b %d} – {w.end:%b %d}"
                         + (" (this week)" if w.start <= state.today <= w.end else ""))
     scfg = cfg.get("streaming", {})
-    limit = min(int(scfg.get("moves_per_week", 1) or 1), 4)
-    moves = c2.number_input("Pickups to plan", 1, 4, limit,
-                            help="Your league has no weekly pickup limit; planning up to 4." if scfg.get("moves_unlimited")
-                            else f"Your league's limit: {limit} per matchup.")
+    left = pickups_left(state, team, week)
+    if left is None:
+        limit = min(int(scfg.get("moves_per_week", 1) or 1), 4)
+        moves = c2.number_input("Pickups to plan", 1, 4, limit,
+                                help="Your league has no weekly pickup limit; planning up to 4." if scfg.get("moves_unlimited")
+                                else f"Your league's limit: {limit} per matchup.")
+    else:
+        limit = week_limit(state, week)
+        moves = c2.number_input("Pickups to plan", min(left, 1), left, left, disabled=not left,
+                                help=f"Your league's limit: {limit} in week {week.number}. It depends on how many days "
+                                     "that week have NBA games. Use them on any days, even several on one.")
 
     with st.spinner("Trying every drop, pickup and day…"):
         pl = plan(state, team, week, max_moves=int(moves))
     opp = state.team_name(pl.opp) if pl.opp else None
     start = f"from {pl.start:%a %b %d}" if pl.start > week.start else "for the whole week"
     st.caption(f"Plan {start}{f' vs {opp}' if opp else ''}. Roster: {pl.open_spots} open spot(s), "
-               f"{pl.free_ir} free IR slot(s).")
+               f"{pl.free_ir} free IR slot(s)." + ("" if left is None else f" Pickups: {limit - left} of {limit} used."))
     m1, m2, m3 = st.columns(3)
     m1.metric("Win chance this week", _pct(pl.p_after),
               None if pl.p_after is None else f"{round((pl.p_after - pl.p_before) * 100):+d}% vs no moves")
@@ -44,7 +51,9 @@ def render(st, state, ME: int, team_ids: list[int], team_label: dict) -> None:
               help=f"Keeping the moves: {pl.d_future:+.2f} from your own roster, {pl.d_rival:+.2f} from rivals "
                    "claiming the players you drop.")
 
-    if not pl.moves:
+    if left == 0:
+        st.info(f"No pickups left: this team has used all {limit} for week {week.number}.")
+    elif not pl.moves:
         st.success("No pickup helps enough this week: every move either adds too little now or costs more later.")
     else:
         st.subheader("The plan")
@@ -112,7 +121,8 @@ def render(st, state, ME: int, team_ids: list[int], team_label: dict) -> None:
 
     if st.toggle("Show every team's best move this week"):
         with st.spinner("Planning for all 12 teams…"):
-            ls = league_summary(state, week, max_moves=int(moves))
+            # planning with all you have left: so does every other team
+            ls = league_summary(state, week, max_moves=None if moves == left else int(moves))
         st.dataframe(ls.style.format({"Extra pts": "{:+.0f}", "Win chance now": _pct, "With moves": _pct,
                                       "Later weeks": "{:+.2f}", "Rival pickups": "{:+.2f}"}),
                      hide_index=True, width="stretch")
