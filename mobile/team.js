@@ -6,17 +6,20 @@
    left to tap, and sees in the public data when it's done. A trade can be agreed here first: offers go from one team's
    account to another's (the accounts server's /api/trades), then the one who offered proposes it on ESPN.
 
+   Every trade goes through the trade calculator: its effect on the win chance of each week left, and why, from the season
+   model's own numbers (trade.json, trade.js) with both rosters as ESPN has them now.
+
    app.js makes it, TCTeam(its helpers), and passes on taps (tap), typing (typed), menus (picked) and its timer (tick). */
 window.TCTeam = function (A) {
   "use strict";
-  const { S, P, API, $, esc, store, sfx, toast, name, face, glyph, fmt1, signed, pct, title, ordinal } = A, M = window.TCMoves, MIN = 60e3;
+  const { S, P, API, $, esc, soft, store, sfx, toast, name, face, glyph, fmt1, signed, pct, title, ordinal } = A, M = window.TCMoves, W = window.TCTrade, MIN = 60e3;
   const SEGS = [["roster", "Roster"], ["players", "Players"], ["trades", "Trades"], ["moves", "Moves"]];
   const WHO = [["open", "Available"], ["waivers", "Waivers"], ["all", "Everyone"], ["watch", "Watching"]];
   const SPOTS = [[null, "All"], [0, "PG"], [1, "SG"], [2, "SF"], [3, "PF"], [4, "C"]];
   const SORTS = [["season", "Season average"], ["d7", "Last 7 days"], ["d15", "Last 15 days"], ["d30", "Last 30 days"], ["own", "Most rostered"], ["trend", "Trending up"]];
   const PAGE = 25, NOTE = 140, SIDE = 6;           // players a page; an offer's note; players a side
   const T = { seg: "roster", team: null, sp: null, checking: false, q: { who: "open", slot: null, fit: false, sort: "season", text: "" }, list: null,
-              err: "", offErr: "", gen: 0, html: {}, stack: [], out: 0, settled: 0, settling: false, typing: 0, busy: false, sure: "", was: "", known: null };
+              err: "", offErr: "", gen: 0, html: {}, stack: [], out: 0, settled: 0, settling: false, typing: 0, busy: false, sure: "", was: "", known: null, calc: null, noCalc: false, odds: null };
 
   // ------------------------------------------------------------------------------------------ the league, the day, the week
   const L = () => A.espnInfo(), tips = () => A.app().tips || {};
@@ -69,6 +72,11 @@ window.TCTeam = function (A) {
     const top = (await search({ who: "open", sort: "season", fit: true, limit: 12 })).filter((p) => p.gp.season >= 5).slice(0, 5);
     return top.length ? top.reduce((s, p) => s + p.avg.season, 0) / top.length : 0;
   });
+  const calc = () => get("calc:" + S.snap.as_of, Infinity, async () => {      // the season model's numbers for every player, for the trade calculator
+    const C = W.model(await A.daily("trade.json"));
+    if (C.season !== S.snap.season) throw new Error("trade.json is about another season");
+    return C;
+  }).then((C) => { T.calc = C; T.noCalc = false; }, () => { T.noCalc = !T.calc; });          // (without them, a trade is weighed on season averages)
   const offers = (force, ms) => (home() ? get("offers", ms || MIN, () => A.api("/api/trades").then((o) => { gotOffers(o); return o; }), force) : Promise.resolve(null));
 
   // ------------------------------------------------------------------------------------------ drawing
@@ -321,7 +329,7 @@ window.TCTeam = function (A) {
     return true;
   }
   const VIEW = { player: playerHtml, add: addHtml, drop: dropHtml, pick: pickHtml, deal: dealHtml };
-  const TITLE = { player: () => "Player", add: (V) => (V.claim ? "Waiver claim" : "Add a player"), drop: () => "Drop a player", pick: (V) => (V.re ? "Counter offer" : "New trade"),
+  const TITLE = { player: () => "Player", add: (V) => (V.claim ? "Waiver claim" : "Add a player"), drop: () => "Drop a player", pick: (V) => (V.re ? "Counter offer" : "Trade calculator"),
                   deal: (V) => (V.offer ? "Trade offer" : V.idea ? "Trade idea" : V.re ? "Counter offer" : "Your trade") };
   function paintSheet() {
     const V = top();
@@ -341,7 +349,7 @@ window.TCTeam = function (A) {
           return M.parseGames(raw);
         }, force));
       } else if (V.kind === "add" || V.kind === "drop") jobs.push(roster(me(), null, force), need([V.id]));
-      else jobs.push(filler().catch(() => 0), offers(force, V.offer ? 10e3 : MIN).catch(() => null), ...[V.a, V.b].filter((t) => t !== null).map((t) => roster(t, null, force)));
+      else jobs.push(calc(), filler().catch(() => 0), offers(force, V.offer ? 10e3 : MIN).catch(() => null), ...[V.a, V.b].filter((t) => t !== null).map((t) => roster(t, null, force)));
       await Promise.all(jobs);
       if (V.kind === "deal") await need([...V.give, ...V.get]);
       V.err = "";
@@ -437,9 +445,11 @@ window.TCTeam = function (A) {
       return '<ul class="m-pk-col">' + ps.slice().sort((x, y) => (y.avg.season || 0) - (x.avg.season || 0)).map((p) => '<li><button class="m-pk-p" type="button" data-' + attr + '="' + p.id + '" aria-pressed="' + ids.includes(p.id) + '"><span class="m-nm">' + esc(names.get(p.id)) +
         "<small>" + esc(about(p)) + tag(p) + ({ block: ' <i class="m-mt-tag m-tag-hi">Block</i>', keep: ' <i class="m-mt-tag">Keep</i>' }[block[p.id]] || "") + "</small></span><b>" + f1(p.avg.season) + "</b></button></li>").join("") + "</ul>";
     };
-    const sum = (ps, ids) => ps.filter((p) => ids.includes(p.id)).reduce((s, p) => s + (p.avg.season || 0), 0), ready = V.give.length > 0 && V.get.length > 0;
+    const sum = (ps, ids) => ps.filter((p) => ids.includes(p.id)).reduce((s, p) => s + (p.avg.season || 0), 0), ready = V.give.length > 0 && V.get.length > 0, r = ready ? odds(V) : null, size = V.give.length + " for " + V.get.length;
+    const says = r && r.a.weeks.length ? '<span class="m-pk-' + W.verdict(r.a)[0] + '"><b>' + winsText(r.a) + "</b><small>" + size + " · " + W.verdict(r.a)[1].toLowerCase() + "</small></span>" :
+      "<span><b>" + size + "</b><small>" + (ready ? f1(sum(mine, V.give)) + " for " + f1(sum(theirs, V.get)) + " a game" : "Tap players on both sides") + "</small></span>";
     return sel + '<div class="m-pk"><div class="tc-f1"><h3>You give</h3>' + col(mine, V.give, "tgive", V.a) + '</div><div class="tc-f2"><h3>You get</h3>' + col(theirs, V.get, "tget", V.b) + "</div></div>" +
-      '<div class="m-pk-bar"><span><b>' + V.give.length + " for " + V.get.length + "</b><small>" + (ready ? f1(sum(mine, V.give)) + " for " + f1(sum(theirs, V.get)) + " a game" : "Tap players on both sides") + '</small></span><button class="m-btn m-btn-hi" type="button" data-tact="review"' + (ready ? "" : " disabled") + ">Review ►</button></div>";
+      '<div class="m-pk-bar">' + says + '<button class="m-btn m-btn-hi" type="button" data-tact="review"' + (ready ? "" : " disabled") + ">" + (r ? "See the odds ►" : "Review ►") + "</button></div>";
   }
 
   const person = (id, o) => folks.get(id) || ((o ? [...o.give, ...o.get] : []).find((p) => p.id === id)) || { id, name: "Player " + id, pos: "", nba: "", avg: {}, hurt: "" };
@@ -448,6 +458,39 @@ window.TCTeam = function (A) {
   const onEspn = (R, V) => R.pending.find((x) => x.teams.includes(V.a) && x.teams.includes(V.b) && same(x.got[V.b] || [], V.give) && same(x.got[V.a] || [], V.get));
   const offerOf = (id) => ((had("offers") || {}).offers || []).find((x) => x.id === id) || null;
   const ago = (ms) => { const h = Math.floor((Date.now() - ms) / 36e5); return h < 1 ? "just now" : h < 24 ? count(h, "hour") + " ago" : count(Math.floor(h / 24), "day") + " ago"; };
+
+  // ---- the trade calculator (trade.js): what a trade does to each week still to play, and why
+  function odds(V) {                               // null: the model's numbers or a roster aren't here, or someone in it has changed teams
+    const C = T.calc, R = had("rules"), mine = had(rkey(V.a)), theirs = V.b === null ? null : had(rkey(V.b)), on = (ps) => ({ ids: ps.map((p) => p.id), ir: ps.filter((p) => p.slot === P.IR).map((p) => p.id) });
+    if (!C || T.noCalc || !R || !mine || !theirs) return null;
+    const rosters = { [V.a]: on(mine), [V.b]: on(theirs) }, up = onEspn(R, V), sp = M.tradeDay(R, Date.now(), tips(), L().first_day, A.leagueTz(), up && up.until), key = JSON.stringify([V.a, V.b, V.give, V.get, sp, rosters, C.as_of]);
+    if (!V.give.length || !V.get.length || !V.give.every((id) => rosters[V.a].ids.includes(id)) || !V.get.every((id) => rosters[V.b].ids.includes(id))) return null;
+    if (!T.odds || T.odds.key !== key) {
+      try {
+        mine.concat(theirs).forEach(C.meet);
+        const x = { a: V.a, b: V.b, give: V.give, get: V.get, from: dateOf(sp), weeks: S.snap.weeks.filter((w) => A.weekState(w) !== "final"), opp: A.oppOf, rosters };
+        T.odds = { key, r: { ...C.weigh(x), C, x, sp, review: up } };
+      } catch (e) { console.error("The trade calculator:", e); T.noCalc = true; return null; }                // the rest of the screen still works
+    }
+    return T.odds.r;
+  }
+  const winsText = (side) => { const d = W.wins(side); return Math.abs(d) < 0.05 ? "No change" : (d > 0 ? "+" : "-") + f1(Math.abs(d)) + " wins"; };
+
+  function oddsHtml(V, r, offered) {
+    const x = r.a, n = x.weeks.length, yours = V.a === me(), [tone, word] = W.verdict(x), pts = Math.round(x.pts[1] - x.pts[0]), of = (p) => Math.round(100 * p), sign = (d) => (d > 0 ? "+" : d < 0 ? "-" : "") + Math.abs(d), hue = (d) => (d > 0 ? ' class="tc-good"' : d < 0 ? ' class="tc-bad"' : "");
+    const at = "Counted from " + longDay(r.sp) + (r.review ? ", when its review on ESPN is over." : had("rules").trade.hours ? ": a trade accepted now waits " + had("rules").trade.hours + " hours for the league." : ".");
+    if (!n) return small("There's no week left for this trade to change. " + at);
+    const row = (w) => { const d = of(w.p1) - of(w.p0); return '<tr><th scope="row">' + w.n + "</th><td>" + soft(name(w.opp)) + "</td><td>" + pct(w.p0) + "</td><td><b>" + pct(w.p1) + "</b></td><td" + hue(d) + ">" + sign(d) + "</td></tr>"; };
+    const all = [...had(rkey(V.a)), ...had(rkey(V.b))], fresh = all.filter((p) => r.C.get(p.id).guess).map((p) => p.name);
+    const hurt = all.filter((p) => [...V.give, ...V.get].includes(p.id) && M.SIDELINED.has(p.hurt) && !r.C.get(p.id).out).map((p) => p.name);
+    return '<div class="m-vd m-vd-' + tone + '"><p>' + esc(word + " for " + (yours ? "you" : name(V.a))) + "</p><b>" + winsText(x) + "</b><small>" + f1(x.wins[0]) + " → " + f1(x.wins[1]) + " wins over the " + (n > 1 ? n + " weeks" : "week") + " left, with about " +
+      (pts ? Math.abs(pts) + (pts > 0 ? " more" : " fewer") : "the same") + " points a week</small></div>" +
+      head((yours ? "Your" : "Their") + " win chance", "Week by week") + '<div class="m-tw"><table aria-label="Win chance in each week left, now and after the trade"><thead><tr><th scope="col">Wk</th><th scope="col">Against</th><th scope="col">Now</th><th scope="col">After</th><th scope="col">Change</th></tr></thead><tbody>' + x.weeks.map(row).join("") +
+      '</tbody><tfoot><tr><th scope="row"></th><td>Wins to expect</td><td>' + f1(x.wins[0]) + "</td><td><b>" + f1(x.wins[1]) + "</b></td><td" + hue(W.wins(x)) + ">" + winsText(x).replace(" wins", "").replace("No change", "0") + "</td></tr></tfoot></table></div>" +
+      head("Why") + '<ul class="m-wy">' + W.why(r.C, r, r.x, { yours, them: name(V.b), offered }).map(([k, t]) => '<li class="m-wy-' + k + '"><i aria-hidden="true">' + { up: "+", down: "-", them: glyph("swap", 2) }[k] + "</i><span>" + esc(t) + "</span></li>").join("") + "</ul>" +
+      small(at + " Projections from " + W.md(r.C.as_of) + ", with both rosters as they are now." + (fresh.length ? " New since then, so counted at the season average: " + (fresh.length > 4 ? fresh.length + " players" : fresh.join(", ")) + "." : "") +
+        (hurt.length ? " ESPN has since listed " + hurt.join(" and ") + " as out: the next morning's projections will count that." : ""));
+  }
 
   function dealHtml(V) {                           // the whole trade: both sides, what it does to each roster, and what you can do about it
     const R = had("rules"), mine = had(rkey(V.a)), theirs = had(rkey(V.b)), o = V.offer ? offerOf(V.offer) : null, yours = V.a === me();
@@ -459,8 +502,8 @@ window.TCTeam = function (A) {
     const give = mine.filter((p) => V.give.includes(p.id)), get = theirs.filter((p) => V.get.includes(p.id)), whole = give.length === V.give.length && get.length === V.get.length, live = !o || o.state === "open" || o.state === "accepted";
     const gone = [...V.give.filter((id) => !give.some((p) => p.id === id)).map((id) => [id, V.a]), ...V.get.filter((id) => !get.some((p) => p.id === id)).map((id) => [id, V.b])];
     const free = had("fill") || 0, [x, y] = M.weigh(R, mine, theirs, give, get, free), line = (t, s) => "<li><span>" + esc(t === me() ? "Your roster" : name(t)) + "<small>" + f1(s.before) + " → " + f1(s.after) + '</small></span><b class="' + (s.diff > 0.05 ? "tc-good" : s.diff < -0.05 ? "tc-bad" : "") + '">' + gap(s.after, s.before) + "</b></li>";
-    const does = !whole || !live ? "" : head("What it does", "Points a game") + '<ul class="m-ve">' + line(V.a, x) + line(V.b, y) + "</ul>" + small("Each roster's season averages added up." + (x.open > 0 || y.open > 0 ? " A spot left open counts as a good free agent (" + f1(free) + ")." : "") + (x.drop || y.drop ? " One player too many costs the lowest average." : ""));
-    const cs = !live ? [] : whole ? M.dealChecks(R, mine, theirs, give, get, { names: ["You", name(V.b)], teams: [V.a, V.b], now: Date.now() }).filter((c) => c[0] !== "bad" || !onEspn(R, V)) :
+    const r = whole && live ? odds(V) : null, does = !whole || !live ? "" : r ? oddsHtml(V, r, !!o && (o.from !== me() || o.state === "accepted")) : !T.calc && !T.noCalc ? small("Working out the odds…") : head("What it does", "Points a game") + '<ul class="m-ve">' + line(V.a, x) + line(V.b, y) + "</ul>" + small("Each roster's season averages added up." + (x.open > 0 || y.open > 0 ? " A spot left open counts as a good free agent (" + f1(free) + ")." : "") + (x.drop || y.drop ? " One player too many costs the lowest average." : ""));
+    const cs = !live ? [] : whole ? M.dealChecks(R, mine, theirs, give, get, { names: ["You", name(V.b)], teams: [V.a, V.b], now: Date.now(), named: r && r.a.weeks.length ? r.a.drop.length : 0 }).filter((c) => c[0] !== "bad" || !onEspn(R, V)) :
       gone.map(([id, t]) => ["bad", person(id, o).name + " isn't on " + (t === me() ? "your team" : name(t)) + " any more"]);
     return h + (o ? offerState(R, o, V) : "") + does + (yours || !whole ? checks(cs) : "") + dealActs(R, V, o, cs.some((c) => c[0] === "bad"));
   }
@@ -560,7 +603,8 @@ window.TCTeam = function (A) {
     const R = had("rules"), O = home() ? had("offers") : null, over = R && R.trade.deadline && R.trade.deadline < Date.now(), part = (label, rows, n) => (rows.length ? head(label, n) + '<ul class="m-trades">' + rows.join("") + "</ul>" : "");
     const banner = (msg, btn) => '<div class="m-banner"><span>' + msg + "</span>" + btn + "</div>";
     let h = me() === null ? banner("Pick your team to build a trade.", '<button class="m-chip" type="button" data-menu="pick">Pick a team</button>') :
-      over ? small("The trade deadline has passed: no more trades this season.") : '<div class="m-row-btns m-tm-with"><button class="m-btn m-btn-hi" type="button" data-tdeal="">' + glyph("swap", 2) + "New trade</button></div>";
+      over ? small("The trade deadline has passed: no more trades this season.") : '<div class="m-row-btns m-tm-with"><button class="m-btn m-btn-hi" type="button" data-tdeal="">' + glyph("swap", 2) + "Trade calculator</button></div>" +
+        small("Pick players from two teams to see what the trade does to your win chance every week, and why. Then offer it, if you like it.");
     if (me() !== null && API && !home()) h += banner("Sign in to send trade offers to other teams right here, and to get theirs.", '<button class="m-chip" type="button" data-act="signin">Sign in</button>');
     let old = "";
     if (home() && !O) h += small(T.offErr ? "Your offers didn't load: " + T.offErr : "Reading your offers…");

@@ -89,8 +89,12 @@ week of the season, the standings and the season forecast, and the Heat check. P
     the last ten games and the games left this week.
   - **Adds, waiver claims and drops:** pick who goes, and see what it changes this week (points and your win chance)
     and whether your league's rules allow it: pickups left, roster size, centers, your place in the waiver line.
-  - **Trades:** tap players on both rosters, see what the deal does to each, and send the offer to the other team in
-    the app. They accept, decline or counter it. The same screen has the trades under review (with ESPN's page to vote,
+  - **Trade calculator** (under Trades): tap players on both rosters and see how the trade moves your win chance in every
+    week left, in a table, how many more or fewer wins that makes, and why: what the players bring, who you'd have to drop
+    or could add, and what it does to the other team. It works with the season model's own numbers for every player and
+    both rosters as ESPN has them right then, and counts from the day the trade would come through.
+  - **Trades:** like what you see? Send the offer to the other team in the app. They see the same table from their side,
+    and accept, decline or counter it. The same screen has the trades under review (with ESPN's page to vote,
     or for the commissioner to rule), the trade block and the season's trades. Any trade can be shared as a card too.
   - **Moves:** the waiver order, everyone's pickups this week, and the last week's adds, claims and drops.
   - **The last tap is on ESPN.** ESPN lets no other app make a move, so the app opens ESPN's own page for it, with the
@@ -176,7 +180,9 @@ week of the season, the standings and the season forecast, and the Heat check. P
 How it works: a static site in `mobile/` built by `python -m tradecalc.mobile` (standard library only) with the
 morning snapshot (`discord-bot/data/snapshot.json`, which also carries the app's extras: team looks, the Heat
 check, tip-off times, coins, recaps and trades). Projections, odds and the forecast come from that morning's
-numbers; scores and the court come straight from ESPN in the phone's browser, so the league must be public on
+numbers; the trade calculator does the season model's math in the phone (`mobile/trade.js`, held to the same results by
+`tradecalc/tests/test_trade_calc.py`) with its numbers for every player (`discord-bot/data/trade.json`, written by
+`tradecalc/tradedata.py`); scores and the court come straight from ESPN in the phone's browser, so the league must be public on
 ESPN. The recaps and trades come from `tradecalc track` (below); the Shop's catalog is `tradecalc/shop.py` and
 the coin rules `tradecalc/coins.py`.
 `.github/workflows/pages.yml` publishes it on GitHub Pages whenever its files change and after each morning's

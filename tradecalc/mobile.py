@@ -7,7 +7,8 @@ sound, made in the phone: mobile/sound.js):
           itself, so every point is a basket as it happens), the projected final and the weeks still to play
   Team    what an owner does in ESPN's app: rosters and the lineup of any day, every player (free agents, waivers,
           everyone), adds, claims, drops, trades and trade offers, the league's moves (mobile/team.js, over the
-          rules and checks in mobile/moves.js); ESPN lets no other app make a move, so the last tap is on ESPN
+          rules and checks in mobile/moves.js); ESPN lets no other app make a move, so the last tap is on ESPN.
+          Its trade calculator shows what a trade does to the win chance of every week left, and why (mobile/trade.js)
   Scores  the season three ways: a week's matchups (live totals and win chances, finals with the upsets, the odds
           of the weeks ahead, and the week's trades), one person's every week, and everyone's odds in one grid
   Table   the standings with the record each team was expected to have, and the season forecast
@@ -23,7 +24,8 @@ played out at center court: recap.py), from the Game tab, a finished week's scor
 
 The numbers come from the snapshot the Discord bot answers from (discord-bot/data/snapshot.json, rebuilt every
 morning by the Season tracker job); app_data() adds what only the app needs. The play-by-play runs in the phone
-(mobile/plays.js, a port of playbyplay.py that the tests hold to the same results).
+(mobile/plays.js, a port of playbyplay.py that the tests hold to the same results), and so does the trade
+calculator, from the season model's numbers for every player (discord-bot/data/trade.json: tradedata.py).
 
     python -m tradecalc.mobile                 # builds the site into mobile/dist
     python -m tradecalc.mobile --out _site     # what the "Phone app" job deploys
@@ -316,7 +318,8 @@ def _src(name: str) -> str:
 
 def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL, api: str = API_URL, espn: str = ESPN_URL) -> dict[str, int]:
     """Write the site into `out`: the page, its styles and scripts, the court, the font, the icons, the manifest,
-    the offline worker and the day's snapshot. Returns each file's size."""
+    the offline worker, the day's snapshot and, from the same folder, the trade calculator's numbers (trade.json, if
+    there are any). Returns each file's size."""
     from tradecalc import shop
     from tradecalc.ui import arcade, livecourt
     from tradecalc.ui import sprites as S
@@ -329,6 +332,7 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL,
                     shop.css() + "\n").encode(),
         "plays.js": _src("plays.js").encode(),
         "moves.js": _src("moves.js").encode(),
+        "trade.js": _src("trade.js").encode(),
         "sound.js": _src("sound.js").encode(),
         "court.js": livecourt.js().encode(),
         "team.js": _src("team.js").encode(),
@@ -350,7 +354,7 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL,
         digest.update(k.encode() + b"\0" + files[k])
     digest.update(page.encode() + worker.encode())
     version = digest.hexdigest()[:10]
-    versioned = ("app.css", "plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js")
+    versioned = ("app.css", "plays.js", "moves.js", "trade.js", "sound.js", "court.js", "team.js", "app.js")
     shell = ["./", "index.html"] + [f"{k}?v={version}" if k in versioned else k for k in files if k != "og-image.png"]
     page = (page.replace("__V__", version).replace("__NAME__", html.escape(name))
             .replace("__SHORT__", html.escape(short_name(name))).replace("__NIGHT__", NIGHT).replace("__APP_URL__", APP_URL))
@@ -359,6 +363,11 @@ def build(out: Path = DIST, snapshot: Path = SNAPSHOT, site_url: str = SITE_URL,
     files["index.html"] = page.encode()
     files["sw.js"] = worker.replace("__VERSION__", version).replace("__SHELL__", json.dumps(shell)).encode()
     files["snapshot.json"] = snapshot.read_bytes()
+    trade = snapshot.with_name("trade.json")
+    if trade.exists():
+        files["trade.json"] = trade.read_bytes()
+    else:
+        (out / "trade.json").unlink(missing_ok=True)        # one left from an earlier build
     out.mkdir(parents=True, exist_ok=True)
     for k, v in files.items():
         (out / k).write_bytes(v)

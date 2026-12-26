@@ -191,8 +191,18 @@ same seeds (the snapshot's `app` section).
     position limits, waiver type and time, the trade deadline, review time and votes. `addChecks` and `dealChecks` turn
     them into the list under a move: a cross stops it, an exclamation mark warns.
   - **What a move changes.** An add or a drop: each player's games left this week times the season average, and the win
-    chance moved by that many points (`shift`). A trade: both rosters' averages added up (`weigh`), an open spot counting
-    as a good free agent and one player too many costing the lowest average. Injured reserve isn't a spot a trade fills.
+    chance moved by that many points (`shift`). A trade goes through the calculator; without its numbers, both rosters'
+    averages are added up (`weigh`), an open spot counting as a good free agent and one player too many costing the lowest
+    average. Injured reserve isn't a spot a trade fills.
+  - **The trade calculator** (`mobile/trade.js`, `window.TCTrade`) is the season model's math in the phone: who starts each
+    night with the bench filling in, a week's points and win chance, who gets dropped or added, and who loses their spot
+    once an injured player is back. `trade.json` (`tradecalc/tradedata.py`, every morning) carries each player's chance to play
+    and points in every game left. `test_trade_calc.py` checks it against `trade/evaluate.py` on made-up leagues: change
+    one and the other has to follow. Both rosters are ESPN's of that minute, so its "Now" can differ a little from the
+    Scores tab after a pickup. It counts from the day the trade would come through (`tradeDay`).
+    The bar under the pick lists shows the wins as you tap; the trade's own screen has the verdict (0.3 wins or more is
+    good or bad, under 0.1 is even), the table and up to three lines of why. The points in those lines add up to the
+    difference, and Change is the difference between the two percentages shown.
   - **The lineup check** (`bestLineup`) picks who plays, best first, as long as everyone still fits; then, of all the ways
     to seat them, the one with the fewest changes. Players whose game has started stay where they are.
   - **Moves on their way.** Tapping through to ESPN leaves a note on this phone (`tc.doing.<season>.<team>`). On the way

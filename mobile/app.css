@@ -1177,6 +1177,42 @@ button.m-ro:active, .m-pr-b:active { background: var(--tc-paper); }
 .m-de-accepted, .m-de-done { border-color: var(--tc-good); }
 .m-de-declined, .m-de-gone { border-color: var(--tc-bad); }
 
+/* the trade calculator: the verdict, every week's win chance now and after the trade, and why */
+.m-pk-up b { color: #3ddc84; }
+.m-pk-down b { color: #ff6b7a; }
+.m-vd { margin: 16px 0 0; padding: 11px 12px; background: var(--tc-panel); border: 3px solid var(--tc-line); border-left: 8px solid var(--tc-hi); }
+.m-vd p { margin: 0; font: 12px/1.4 var(--tc-font); text-transform: uppercase; overflow-wrap: anywhere; }
+.m-vd b { display: block; margin: 5px 0 6px; font: 32px/1 var(--tc-font); text-transform: uppercase; }
+.m-vd small { display: block; font-size: .82rem; line-height: 1.4; color: var(--tc-muted); }
+.m-vd-up { border-left-color: var(--tc-good); }
+.m-vd-up b { color: var(--tc-good); }
+.m-vd-down { border-left-color: var(--tc-bad); }
+.m-vd-down b { color: var(--tc-bad); }
+.m-tw { overflow-x: auto; background: var(--tc-panel); border: 3px solid var(--tc-line); }
+.m-tw table { width: 100%; border-collapse: collapse; }
+.m-tw th, .m-tw td { padding: 8px 5px; font: 16px/1.1 var(--tc-font); text-align: right; white-space: nowrap; }
+.m-tw tr > :first-child { padding-left: 9px; text-align: left; }
+.m-tw tr > :last-child { padding-right: 9px; }
+.m-tw tr > :nth-child(2) { width: 99%; text-align: left; white-space: normal; }
+.m-tw td:nth-child(2) { font: .85rem/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
+.m-tw b { font-weight: 400; }
+.m-tw thead th { font-size: 12px; text-transform: uppercase; color: var(--tc-muted); border-bottom: 2px solid var(--tc-line); }
+.m-tw tbody tr + tr > * { border-top: 1px dashed var(--tc-soft); }
+.m-tw tfoot tr > * { border-top: 2px solid var(--tc-line); }
+@media (max-width: 359px) {         /* the smallest phones: more of the row for the team's name */
+  .m-tw th, .m-tw td { padding: 8px 3px; }
+  .m-tw tr > :first-child { padding-left: 6px; }
+  .m-tw tr > :last-child { padding-right: 6px; }
+  .m-tw thead th:last-child { font-size: 0; }
+  .m-tw thead th:last-child::after { content: "+/-"; font-size: 12px; }
+}
+.m-wy { list-style: none; margin: 0 0 6px; padding: 0; }
+.m-wy li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: .92rem; line-height: 1.45; }
+.m-wy li + li { border-top: 1px dashed var(--tc-soft); }
+.m-wy li > i { display: grid; place-items: center; width: 24px; height: 24px; font: 16px/1 var(--tc-font); color: #ffffff; background: #55507a; }
+.m-wy li.m-wy-up > i { background: #1f7d3a; }
+.m-wy li.m-wy-down > i { background: #b8283c; }
+
 /* offers, trades under review, the block, the waiver order, the feed */
 .m-trade-row .m-go.tc-good { color: var(--tc-good); }
 .m-trade-row .m-go.tc-bad { color: var(--tc-bad); }

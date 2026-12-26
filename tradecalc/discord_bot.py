@@ -11,6 +11,7 @@ Every morning the GitHub job runs `tradecalc discord --post`, which writes disco
   - the standings and matchup tables, already formatted for Discord,
   - and, under "app", what only the phone app reads (mobile.app_data: ESPN ids, each team's players and kit,
     the Heat check, this week's tip-off times).
+What the phone app's trade calculator works from goes next to it, in trade.json (tradedata.py).
 The Cloudflare Worker in discord-bot/ answers /odds, /standings, /forecast and /matchups from it, so its
 answers always match the app, and formatting changes here need no redeploy of the Worker.
 
@@ -29,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "discord-bot" / "data"
 SNAPSHOT_PATH = DATA_DIR / "snapshot.json"
+TRADE_PATH = DATA_DIR / "trade.json"
 POSTED_PATH = DATA_DIR / "posted.json"
 NAME_WIDTH = 14          # team names in the standings table (fits a phone screen: 40 characters a line)
 COLOR = 0xF26522         # basketball orange

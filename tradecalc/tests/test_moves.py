@@ -239,7 +239,7 @@ def test_a_healthy_player_left_on_injured_reserve_is_pointed_out():
     assert not any("Hurt Star" in m for _, m in checks(200))
 
 
-def deal(give, get, raw=None, a=None, b=None, now=NOW):
+def deal(give, get, raw=None, a=None, b=None, now=NOW, named=0):
     b = b or [{**e, "playerId": e["playerId"] + 1000} for e in roster()]
     b = json.loads(json.dumps(b))
     for e in b:
@@ -248,7 +248,7 @@ def deal(give, get, raw=None, a=None, b=None, now=NOW):
     data = {"rules": raw or light(), "teams": {"teams": [{"id": 1, "roster": {"entries": a or roster()}}, {"id": 2, "roster": {"entries": b}}]}}
     return js(f"""const R = T.parseRules(D.rules), ts = T.parseTeams(D.teams, {SEASON}), pick = (ps, ids) => ps.filter((p) => ids.includes(p.id));
                   const give = pick(ts[1], {json.dumps(give)}), get = pick(ts[2], {json.dumps(get)});
-                  return {{ checks: T.dealChecks(R, ts[1], ts[2], give, get, {{ names: ["You", "Rivals"], teams: [1, 2], now: {now} }}),
+                  return {{ checks: T.dealChecks(R, ts[1], ts[2], give, get, {{ names: ["You", "Rivals"], teams: [1, 2], now: {now}, named: {named} }}),
                             sides: T.weigh(R, ts[1], ts[2], give, get, 15) }}""", data)
 
 
@@ -268,6 +268,26 @@ def test_a_trade_is_checked_for_both_teams():
     raw = light()
     raw["teams"][1]["tradeBlock"] = {"players": {"1101": "UNTOUCHABLE"}}
     assert any(k == "warn" and "untouchable" in m for k, m in deal([100], [1101], raw=raw)["checks"])
+
+
+def test_drops_the_trade_calculator_names_arent_counted_again():
+    assert deal([100], [1101, 1102, 1103], named=2)["checks"] == []
+    assert deal([100], [1101, 1102, 1103], named=1)["checks"] == [["warn", "You'd have to drop 2 players"]]            # (it names one: say how many)
+    assert deal([100, 101], [1101], named=2)["checks"] == [["warn", "Rivals would have to drop a player"]]
+
+
+def test_the_day_a_trade_starts_counting():
+    """After the league's review, and not on a day whose games have begun by then."""
+    tips = {str(sp): [[NOW + (sp - 63) * 24 * HOUR + h * HOUR, 7, 8, sp] for h in (11, 8)] for sp in (63, 64, 65, 67)}        # 7 PM and 10 PM; none on the 66th
+    day = lambda now, hours=24, until=None: js(                                                              # noqa: E731
+        f"""const R = T.parseRules(D.rules); R.trade.hours = {hours};
+            return T.tradeDay(R, {now}, D.tips, "{FIRST}", "America/New_York", {json.dumps(until)});""", {"rules": light(), "tips": tips})
+    assert day(NOW) == 64                                    # accepted at 11 AM: through tomorrow at 11 AM, before the games
+    assert day(NOW + 9 * HOUR) == 65                         # accepted at 8 PM: tomorrow's games are on by then
+    assert day(NOW, hours=0) == 63 and day(NOW + 9 * HOUR, hours=0) == 64
+    assert day(NOW, until=NOW + 50 * HOUR) == 65             # under review already: from when that's over
+    assert day(NOW + 48 * HOUR) == 67                        # no games that day: the next one
+    assert day(NOW + 480 * HOUR) == 63 + 21 + 1              # tip-off times that far ahead aren't here: the safe side
 
 
 def test_a_trade_is_weighed_over_the_spots_each_team_fills():
