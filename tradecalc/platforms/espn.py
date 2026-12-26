@@ -51,13 +51,16 @@ def settings_from_espn(raw: dict, league_id, season: int) -> LeagueSettings:
     if lock == "weekly":
         notes.append("Lineups lock weekly; the app assumes daily lineup moves, so bench depth is worth a bit less "
                      "than it shows.")
-    limit = acq.get("matchupAcquisitionLimit")
-    moves = None if limit is None or float(limit) < 0 else int(limit)
+    # ESPN's default: the number is for each day of the matchup with NBA games, to use on any of them (1.0 = 7 pickups
+    # in a full week, 6 in a week with a day off). Otherwise it's for every matchup. 0 and -1 both mean "No Limit".
+    limit, scaled = float(acq.get("matchupAcquisitionLimit") or 0), bool(acq.get("matchupLimitPerScoringPeriod"))
+    moves = None if limit <= 0 else round(limit * 7, 4) if scaled else int(limit)
     if kind != "points":
         notes.append(f"Scoring type {stype}: only points leagues are supported so far.")
     return LeagueSettings(
         platform="espn", league_id=str(league_id), season=int(season), name=s.get("name") or f"ESPN league {league_id}",
         num_teams=int(s.get("size") or 0), scoring_type=kind, scoring=merge_scoring(parts), ignored_scoring=ignored,
         slots=counts, slot_eligibility={k: SLOT_ELIGIBILITY.get(k, SLOT_ELIGIBILITY["UTIL"]) for k in counts},
-        bench=bench, ir=ir, regular_season_weeks=weeks, tie_value=0.5, moves_per_week=moves, lineup_lock=lock,
+        bench=bench, ir=ir, regular_season_weeks=weeks, tie_value=0.5, moves_per_week=moves,
+        moves_scaled=scaled and moves is not None, lineup_lock=lock,
         playoffs=int(sched.get("playoffTeamCount") or 0) > 0, notes=notes)

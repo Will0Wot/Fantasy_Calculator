@@ -16,6 +16,10 @@ def _limit(s) -> str:
     if s.get("moves_unlimited"):
         return "Your league has no weekly pickup limit; the planner plans up to 4 moves."
     n = s.get("moves_per_week", 1)
+    if s.get("moves_scaled"):
+        return (f"Your league allows {n:g} pickup{'s' if n != 1 else ''} in a week with NBA games every day, and fewer in a "
+                "week with days off. Use them on any days, even several on one. The plan never uses more than the team "
+                "has left.")
     return f"Your league allows {n} pickup{'s' if n != 1 else ''} per matchup; you can plan for more."
 
 

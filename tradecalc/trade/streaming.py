@@ -14,7 +14,7 @@ Every move is judged on its total effect on the team's expected wins, three part
                   weakest player). That rival is then stronger in every week you still play them.
                   If free agents just as good as X are already available, nobody gains by claiming
                   him and this part is zero.
-Moves are taken best first while the total is positive, up to the league's acquisition limit.
+Moves are taken best first while the total is positive, up to the pickups the team has left (pickups_left).
 
 A player clearly better per game than every healthy free agent is never dropped for a stream, however
 the numbers come out: he's worth something in a trade, a rival with a free IR slot stashes him for free
@@ -92,6 +92,23 @@ def real_roster(state, team: int) -> list[int]:
     """The team's actual roster: without the free agents the model pencils into open spots."""
     fills = set(state.fills.get(team, ()))
     return [i for i in state.rosters[team] if i not in fills]
+
+
+def week_limit(state, week) -> int:
+    """Pickups each team gets in `week` under ESPN's usual limit (moves_scaled), which follows the days with NBA games:
+    7 with games every day, 6 in a week with a day off. A team can use them on any days, even several on one."""
+    days = week.days()
+    played = sum(bool(state.cal.games_by_day.get(d)) for d in days) or len(days)
+    return int(state.cfg["streaming"]["moves_per_week"] * played / 7 + 0.5)          # ESPN rounds a half up
+
+
+def pickups_left(state, team: int, week) -> int | None:
+    """Pickups `team` can still make in `week`: no plan goes over it. None in leagues with one number for every week, or
+    no limit: there the tab lets you plan for more."""
+    if not state.cfg.get("streaming", {}).get("moves_scaled"):
+        return None
+    made = getattr(state.league.teams.get(team), "pickups", {}).get(week.number, 0)
+    return max(week_limit(state, week) - made, 0)
 
 
 def _days(week, start: date) -> list[date]:
@@ -198,9 +215,13 @@ def plan(state, team: int, week, max_moves: int | None = None, n_drop: int | Non
 
     Each step tries every (drop / IR / open spot, free agent, day), keeps the moves that add the most
     points this week (plus the best one for each bench player), scores them by total expected wins
-    and takes the best if it helps, up to max_moves moves."""
+    and takes the best if it helps, up to max_moves moves and never more than the team has left."""
     cfg = state.cfg.get("streaming", {})
-    max_moves = cfg.get("moves_per_week", 1) if max_moves is None else max_moves
+    left = pickups_left(state, team, week)
+    if max_moves is None:
+        max_moves = cfg.get("moves_per_week", 1) if left is None else left
+    elif left is not None:
+        max_moves = min(max_moves, left)
     n_drop = n_drop or cfg.get("drop_candidates", 5)
     n_add = n_add or cfg.get("add_candidates", 30)
     shrink = state.cfg["model"].get("matchup_shrink", 1.0)
@@ -379,8 +400,9 @@ def league_summary(state, week, max_moves: int | None = None) -> pd.DataFrame:
     rows = []
     for t in sorted(state.rosters):
         pl = plan(state, t, week, max_moves=max_moves)
+        none = "no pickups left" if pickups_left(state, t, week) == 0 else "no move helps"
         rows.append({"Team": state.team_name(t),
-                     "Plan": "; ".join(f"{m.day:%a}: {describe(state, m)}" for m in pl.moves) or "no move helps",
+                     "Plan": "; ".join(f"{m.day:%a}: {describe(state, m)}" for m in pl.moves) or none,
                      "Extra pts": pl.M_after - pl.M_before, "Win chance now": pl.p_before, "With moves": pl.p_after,
                      "Later weeks": pl.d_future, "Rival pickups": pl.d_rival})
     return pd.DataFrame(rows)

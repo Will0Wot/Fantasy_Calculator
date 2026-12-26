@@ -1,8 +1,10 @@
-from datetime import timedelta
+from datetime import date, timedelta
+
+import pytest
 
 from tradecalc.tests.conftest import make_player, make_state
 from tradecalc.trade.matchup import week_dist
-from tradecalc.trade.streaming import plan, timeline_dist
+from tradecalc.trade.streaming import league_summary, pickups_left, plan, timeline_dist, week_limit
 
 ALL = ["PG", "SG", "SF", "PF", "C"]
 ROSTER_10 = {"roster.bench": 0, "roster.ir": 0}        # 10 active spots, so no open spot to fill
@@ -149,3 +151,112 @@ def test_rival_with_a_free_ir_slot_stashes_a_dropped_injured_player():
     pl = plan(st, 1, st.cal.weeks[0], max_moves=1)
     m = next(m for m in pl.drop_costs if m.out == 10)
     assert m.claim.team == 2 and m.claim.p == 1.0 and m.claim.cost <= 0
+
+
+# ------------------------------------------------------------------------------ the league's pickup limit
+def busy_league(days_off=(), pickups=None, **streaming):
+    """Both teams have a player with no games, and on each of the first six days a different free agent plays his only
+    one: one more pickup always helps. days_off: days of week 1 (0 = Monday) with no NBA games at all."""
+    mon = date(2026, 10, 26)
+    games = {mon + timedelta(i): {"CORE"} | ({f"F{i}"} if i < 6 else set()) for i in range(14) if i not in days_off}
+    ps = [make_player(100 * t + i, t, "CORE", ALL, 40) for t in (1, 2) for i in range(9)]
+    ps += [make_player(100 * t + 9, t, "IDLE", ALL, 20) for t in (1, 2)]
+    ps += [make_player(500 + i, 0, f"F{i}", ALL, 30) for i in range(6)]
+    st = make_state(ps, games, n_weeks=2, opponents={1: {1: 2, 2: 2}, 2: {1: 1, 2: 1}},
+                    cfg_overrides={**ROSTER_10, **{f"streaming.{k}": v for k, v in streaming.items()}})
+    for t, made in (pickups or {}).items():
+        st.league.teams[t].pickups = made
+    return st
+
+
+@pytest.mark.parametrize("per_week,days_off,limit", [
+    (7, (), 7), (7, (3,), 6), (7, (1, 3), 5),                 # 1 for each day with games
+    (4, (), 4), (4, (3,), 3), (3.5, (), 4),                   # ESPN rounds: 4 x 6/7 = 3.4, and a half goes up
+    (7, range(7), 7),                                         # a week not on the NBA schedule yet: every day counts
+])
+def test_the_limit_follows_the_days_with_nba_games(per_week, days_off, limit):
+    st = busy_league(days_off, moves_per_week=per_week)
+    assert week_limit(st, st.cal.weeks[0]) == limit
+
+
+def test_plans_a_pickup_for_every_day_one_helps():
+    st = busy_league()
+    pl = plan(st, 1, st.cal.weeks[0])
+    assert [m.day for m in pl.moves] == st.cal.weeks[0].days()[:6] and [m.add for m in pl.moves] == list(range(500, 506))
+
+
+@pytest.mark.parametrize("made,days_off,left", [(0, (), 7), (4, (), 3), (4, (5,), 2), (6, (), 1), (7, (), 0), (9, (), 0)])
+@pytest.mark.parametrize("asked", [None, 1, 2, 7])
+def test_a_plan_never_uses_more_pickups_than_the_team_has_left(made, days_off, left, asked):
+    st = busy_league(days_off, pickups={1: {1: made}})
+    this, following = st.cal.weeks
+    assert pickups_left(st, 1, this) == left and pickups_left(st, 1, following) == 7       # a new week, a new count
+    helpful = 6 - len(days_off)
+    assert len(plan(st, 1, this, max_moves=asked).moves) == min(left, helpful, asked or 7)
+
+
+def test_every_team_is_planned_with_the_pickups_it_has_left():
+    st = busy_league(pickups={1: {1: 7}, 2: {1: 3}})
+    t = league_summary(st, st.cal.weeks[0]).set_index("Team")["Plan"]
+    assert t["Team1"] == "no pickups left" and t["Team2"].count("add ") == 4
+
+
+@pytest.mark.parametrize("unlimited", [False, True])
+def test_a_limit_for_the_whole_week_works_as_before(unlimited):
+    """One number for every week, or no limit: the plan goes up to the number asked for, whatever was used or allowed."""
+    st = busy_league(days_off=(5,), pickups={1: {1: 9}}, moves_per_week=2, moves_scaled=False, moves_unlimited=unlimited)
+    w = st.cal.weeks[0]
+    assert pickups_left(st, 1, w) is None
+    assert [len(plan(st, 1, w, max_moves=n).moves) for n in (None, 1, 3)] == [2, 1, 3]
+
+
+def tab(state):
+    """The Streaming tab on its own, for team 1."""
+    from streamlit.testing.v1 import AppTest
+
+    def page(state):
+        import streamlit as st
+
+        from tradecalc import streaming_page
+
+        streaming_page.render(st, state, 1, [1, 2], {1: "One", 2: "Two"})
+
+    at = AppTest.from_function(page, kwargs={"state": state}, default_timeout=60).run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def planned(at) -> int:
+    return sum(m.value.startswith("- **") for m in at.markdown)
+
+
+def test_the_tab_plans_what_is_left_this_week():
+    at = tab(busy_league(pickups={1: {1: 4}}))
+    n = at.number_input[0]
+    assert (n.min, n.max, n.value, n.disabled) == (1, 3, 3, False) and "limit: 7 in week 1" in n.help
+    assert "Pickups: 4 of 7 used." in at.caption[0].value and planned(at) == 3
+    at.number_input[0].set_value(2).run()                               # planning fewer is fine
+    assert planned(at) == 2
+    at.selectbox[1].select_index(1).run()                               # next week: all 7 again
+    assert at.number_input[0].value == 7 and "Pickups: 0 of 7 used." in at.caption[0].value
+
+
+def test_the_tab_with_no_pickups_left():
+    at = tab(busy_league(days_off=(5,), pickups={1: {1: 6}}))
+    n = at.number_input[0]
+    assert (n.value, n.disabled) == (0, True) and planned(at) == 0
+    assert [i.value for i in at.info] == ["No pickups left: this team has used all 6 for week 1."] and not at.success
+    at.toggle[0].set_value(True).run()                                  # the other teams still have theirs
+    plans = at.dataframe[-1].value.set_index("Team")["Plan"]
+    assert plans["Team1"] == "no pickups left" and plans["Team2"].count("add ") == 5
+
+
+@pytest.mark.parametrize("streaming,value,text", [
+    ({"moves_per_week": 2, "moves_scaled": False}, 2, "Your league's limit: 2 per matchup."),
+    ({"moves_per_week": 4, "moves_scaled": False, "moves_unlimited": True}, 4,
+     "Your league has no weekly pickup limit; planning up to 4.")])
+def test_the_tab_in_other_leagues_is_as_before(streaming, value, text):
+    at = tab(busy_league(pickups={1: {1: 5}}, **streaming))
+    n = at.number_input[0]
+    assert (n.min, n.max, n.value, n.disabled, n.help) == (1, 4, value, False, text)
+    assert "Pickups" not in at.caption[0].value and planned(at) == value

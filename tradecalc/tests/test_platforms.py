@@ -7,7 +7,7 @@ import pytest
 from tradecalc.config import load_config
 from tradecalc.model.scoring import add_fp, bonus_rates
 from tradecalc.platforms import Credentials, LeagueRef, league_config, parse_league_input
-from tradecalc.platforms.base import merge_scoring
+from tradecalc.platforms.base import LeagueSettings, merge_scoring
 from tradecalc.platforms.espn import settings_from_espn
 
 
@@ -65,6 +65,56 @@ def test_espn_settings_translate_to_box_score_scoring():
     assert m.slots == {"PG": 1, "SG": 1, "C": 2, "G/F": 1, "UTIL": 2} and (m.bench, m.ir) == (4, 2)
     assert m.slot_eligibility["G/F"] == ["PG", "SG", "SF", "PF"]
     assert (m.regular_season_weeks, m.moves_per_week, m.playoffs, m.scoring_type) == (20, None, True, "points")
+
+
+@pytest.mark.parametrize("acq,moves,scaled", [
+    ({"matchupAcquisitionLimit": 1.0, "matchupLimitPerScoringPeriod": True}, 7, True),        # 1 for each day with games
+    ({"matchupAcquisitionLimit": 4 / 7, "matchupLimitPerScoringPeriod": True}, 4, True),      # "4 per 7-day matchup"
+    ({"matchupAcquisitionLimit": 3.0, "matchupLimitPerScoringPeriod": False}, 3, False),      # the same for all matchups
+    ({"matchupAcquisitionLimit": 1.0}, 1, False),
+    ({"matchupAcquisitionLimit": -1.0, "matchupLimitPerScoringPeriod": True}, None, False),   # ESPN: "No Limit"
+    ({"matchupAcquisitionLimit": 0, "matchupLimitPerScoringPeriod": False}, None, False),     # this too
+    ({}, None, False),
+])
+def test_espn_pickup_limit_for_each_day_or_for_the_matchup(acq, moves, scaled):
+    raw = _espn_raw()
+    raw["settings"]["acquisitionSettings"] = acq
+    m = settings_from_espn(raw, 42, 2027)
+    assert (m.moves_per_week, m.moves_scaled) == (moves, scaled)
+    s = league_config(load_config(), m)["streaming"]
+    assert (s["moves_per_week"], s["moves_scaled"], s["moves_unlimited"]) == (4 if moves is None else moves, scaled, moves is None)
+
+
+@pytest.mark.parametrize("platform,moves", [("sleeper", None), ("yahoo", 4), ("demo", 1)])
+def test_other_sites_pickup_limit_is_for_the_week(platform, moves):
+    """league.yaml describes the home league, whose limit follows the days with games: that never reaches other sites."""
+    base = load_config()
+    assert base["streaming"]["moves_scaled"] and base["streaming"]["moves_per_week"] == 7
+    s = league_config(base, LeagueSettings(platform, "5", 2026, "Elsewhere", 10, moves_per_week=moves))["streaming"]
+    assert (s["moves_per_week"], s["moves_scaled"], s["moves_unlimited"]) == (moves or 4, False, moves is None)
+
+
+def test_espn_teams_come_with_the_pickups_they_made():
+    from tradecalc.ingest.league import load_league
+
+    class Espn:
+        league_id, season = 42, 2027
+
+        def league(self, views, force=False):
+            team = {"roster": {"entries": []}, "waiverRank": 2}
+            return {**_espn_raw(), "teams": [
+                {**team, "id": 1, "name": "One", "transactionCounter": {"matchupAcquisitionTotals": {"9": 7, "10": 4}}},
+                {**team, "id": 2, "name": "Two", "transactionCounter": {}}, {**team, "id": 3, "name": "Three"}]}
+
+        def season_info(self, force=False):
+            games = {"1": [{"id": 1, "date": 1792540800000, "homeProTeamId": 1, "awayProTeamId": 2}]}
+            return {"settings": {"proTeams": [{"id": 1, "abbrev": "Atl", "proGamesByScoringPeriod": games}, {"id": 2, "abbrev": "Bos"}]}}
+
+        def player_pool(self, force=False, league_scoped=True):
+            return {"players": []}
+
+    teams = load_league(Espn()).teams
+    assert {t: tm.pickups for t, tm in teams.items()} == {1: {9: 7, 10: 4}, 2: {}, 3: {}}
 
 
 def test_espn_category_league_is_recognized():

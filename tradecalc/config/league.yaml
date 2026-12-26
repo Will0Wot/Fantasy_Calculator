@@ -132,7 +132,9 @@ engine:
   absence_rho_backtest: 0.85  # the same measured with no injury report at all, as backtests have none
 
 streaming:
-  moves_per_week: 1           # ESPN matchupAcquisitionLimit = 1 (adds per matchup); raise if your league allows more
+  moves_per_week: 7           # pickups in a week with NBA games every day. ESPN: matchupAcquisitionLimit = 1 with
+  moves_scaled: true          # matchupLimitPerScoringPeriod = 1 for each day with games (6 in a week with a day off),
+                              # to use on any days, several on one if you like. Other leagues: read from their site
   drop_candidates: 5          # only a roster's 5 lowest rest-of-season values are considered for dropping
   add_candidates: 30          # free agents tried: the best 30 by points this week, plus the best 10 long-term
 

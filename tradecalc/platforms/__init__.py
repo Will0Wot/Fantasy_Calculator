@@ -198,7 +198,7 @@ def league_config(base, meta: LeagueSettings):
         cfg["weeks"] = {"rule": "platform" if meta.weeks else "mon_sun_merge_allstar", "overrides": {}}
     cfg["streaming"] = {**dict(cfg.get("streaming", {})),
                         "moves_per_week": meta.moves_per_week if meta.moves_per_week is not None else UNLIMITED_MOVES,
-                        "moves_unlimited": meta.moves_per_week is None}
+                        "moves_scaled": meta.moves_scaled, "moves_unlimited": meta.moves_per_week is None}
     return cfg
 
 

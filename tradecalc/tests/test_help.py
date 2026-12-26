@@ -17,6 +17,16 @@ def test_help_text_renders_with_and_without_validation():
     assert "9.70" in H.help_accuracy(cfg, val) and "sim-validate" in H.help_accuracy(cfg, None)
 
 
+def test_streaming_help_states_the_leagues_pickup_limit():
+    def limit(**streaming):
+        return H.streaming({"streaming": streaming}).split("**League limit.** ")[1].split("\n\n")[0]
+
+    assert limit(moves_per_week=7.0, moves_scaled=True).startswith("Your league allows 7 pickups in a week with NBA games every day, and fewer")
+    assert limit(moves_per_week=1, moves_scaled=False) == "Your league allows 1 pickup per matchup; you can plan for more."
+    assert limit(moves_per_week=4, moves_unlimited=True).startswith("Your league has no weekly pickup limit")
+    assert "allows 7 pickups in a week with NBA games every day" in H.streaming(load_config())      # the home league
+
+
 def test_methodology_math_renders_in_streamlit():
     """Streamlit's markdown only treats $$ as a display block when the delimiters are on their own
     lines; `$$a = ...` spanning lines breaks the rest of the page (it did, from section 1.4 on)."""
