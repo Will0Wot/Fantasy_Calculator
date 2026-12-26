@@ -26,7 +26,8 @@ GitHub job, start of each fantasy week ──► channel webhook ──► the w
 
 `tradecalc discord` (in `tradecalc/discord_bot.py`) builds the snapshot: the standings with expected records,
 the league forecast, each team's projected
-score for every week left, and the chance that every team beats every other team, every week. The Worker in
+score for every week left, and the chance that every team beats every other team, every week. (It also writes
+`trade.json`, for the phone app's trade calculator; the bot doesn't read it.) The Worker in
 `src/` only looks things up, so it answers instantly and never needs the league's data or passwords.
 
 ## Setup (once, about 15 minutes)

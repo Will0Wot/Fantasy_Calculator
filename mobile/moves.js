@@ -177,16 +177,16 @@
   const stashed = (ps, got) => ps.filter((p) => p.slot === P.IR && !got.includes(p)).length;
   const needs = (R, ps, got) => ps.length - Math.min(R.ir, ps.filter((p) => STASH.has(p.hurt) || (p.slot === P.IR && !got.includes(p))).length);
 
-  function dealChecks(R, A, B, give, get, o) {      // o: { names: [yours, theirs], teams: [ids], now }
+  function dealChecks(R, A, B, give, get, o) {      // o: { names: [yours, theirs], teams: [ids], now, named: how many you've been told you'd drop, by name }
     const list = [], swap = (ps, less, more) => ps.filter((p) => !less.some((x) => x.id === p.id)).concat(more);
     const a = swap(A, give, get), b = swap(B, get, give);
     if (R.trade.deadline && o.now > R.trade.deadline) list.push(["bad", "The trade deadline has passed"]);
-    const room = (ps, got, who) => {                // too many for the active spots: someone has to go, or to injured reserve
+    const room = (ps, got, who, told) => {          // too many for the active spots: someone has to go, or to injured reserve
       const over = needs(R, ps, got) - R.roster;
-      if (over > 0) list.push(["warn", who + " have to drop " + (over === 1 ? "a player" : over + " players")]);
+      if (over > 0) { if (over > (told || 0)) list.push(["warn", who + " have to drop " + (over === 1 ? "a player" : over + " players")]); }
       else if (ps.length - stashed(ps, got) > R.roster) list.push(["warn", who + " have to move someone to injured reserve"]);
     };
-    room(a, get, "You'd");
+    room(a, get, "You'd", o.named);
     room(b, give, o.names[1] + " would");
     list.push(...limits(R, a, "You'd", get), ...limits(R, b, o.names[1] + " would", give));
     const busy = new Set(R.pending.flatMap((x) => Object.values(x.got).flat()));
@@ -238,6 +238,13 @@
       return { before: x.sum, after: y.sum, diff: y.sum - x.sum, open: Math.max(x.open, y.open), drop: y.drop };
     };
     return [side(A, give, get), side(B, get, give)];
+  }
+
+  /* The first day a trade's players count for their new teams. A trade accepted now waits out the league's review (one
+     that's in it is over at `until`), and it's too late for a day whose games have begun by then. */
+  function tradeDay(R, now, tips, first, tz, until) {
+    const at = until || now + R.trade.hours * 3600e3, sp = P.spOf(P.today(tz, at), first), games = tips[String(sp)] || [];
+    return games.length && at < Math.min(...games.map((g) => g[0])) ? sp : sp + 1;
   }
 
   /* Whom team t offers on its trade block. ESPN keeps players there after they've left the team, so who(id), with a
@@ -306,5 +313,5 @@
   }
 
   return { SPLITS, SLOT, SIDELINED, ask, links, playerOf, parsePlayers, parseTeams, parseGames, parseRules, daysOf, pickups, startsOn, addChecks, dealChecks,
-           expects, swing, cdf, shift, weigh, onBlock, bestLineup, parseMoves };
+           expects, swing, cdf, shift, weigh, tradeDay, onBlock, bestLineup, parseMoves };
 });

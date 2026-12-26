@@ -3173,8 +3173,8 @@
   }
 
   // ------------------------------------------------------------------------------------------ tabs and the top bar
-  const TEAM = window.TCTeam({ S, P, API, $, esc, store, sfx, toast, name, face, glyph, fmt1, signed, pct, title, ordinal, app, espn, espnInfo, leagueTz, today, curWeek,
-                               weekState, oppOf, projOf, pWin, shortNames, api, openMenu, shareBtn, tradeRow, unlock, welcome, show });
+  const TEAM = window.TCTeam({ S, P, API, $, esc, soft, store, sfx, toast, name, face, glyph, fmt1, signed, pct, title, ordinal, app, espn, espnInfo, leagueTz, today, curWeek,
+                               weekState, oppOf, projOf, pWin, shortNames, api, daily, openMenu, shareBtn, tradeRow, unlock, welcome, show });
   const RENDER = { game: renderGame, team: TEAM.render, scores: renderScores, table: renderTable, heat: renderHeat, shop: renderShop, locker: renderLocker };
   const TAB_ORDER = Object.keys(RENDER);
 
@@ -3221,10 +3221,13 @@
   }
 
   // ------------------------------------------------------------------------------------------ data
-  async function loadSnap() {
-    const r = await fetch("snapshot.json", { cache: "no-cache" });
+  async function daily(file) {                     // the morning's numbers: snapshot.json, and trade.json for the trade calculator
+    const r = await fetch(file, { cache: "no-cache" });
     if (!r.ok) throw new Error("the day's numbers answered " + r.status);
-    const s = await r.json();
+    return r.json();
+  }
+  async function loadSnap() {
+    const s = await daily("snapshot.json");
     const changed = !S.snap || S.snap.as_of !== s.as_of;
     S.snap = s;
     S.snapAt = Date.now();

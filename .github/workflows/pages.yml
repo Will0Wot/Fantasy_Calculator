@@ -17,6 +17,7 @@ on:
       - "tradecalc/ui/**"
       - "tradecalc/static/**"
       - "discord-bot/data/snapshot.json"
+      - "discord-bot/data/trade.json"  # the trade calculator's numbers
       - ".github/workflows/pages.yml"
   workflow_run:
     workflows: ["Season tracker"]

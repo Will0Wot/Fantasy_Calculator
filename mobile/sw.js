@@ -18,11 +18,12 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith("/snapshot.json")) {
+  const day = (url.pathname.match(/\/((?:snapshot|trade)\.json)$/) || [])[1];
+  if (day) {
     e.respondWith(fetch(req).then((r) => {
-      if (r.ok) { const copy = r.clone(); caches.open(DATA).then((c) => c.put("snapshot.json", copy)); }
+      if (r.ok) { const copy = r.clone(); caches.open(DATA).then((c) => c.put(day, copy)); }
       return r;
-    }).catch(() => caches.open(DATA).then((c) => c.match("snapshot.json")).then((r) => r || Response.error())));
+    }).catch(() => caches.open(DATA).then((c) => c.match(day)).then((r) => r || Response.error())));
     return;
   }
   const nav = req.mode === "navigate";

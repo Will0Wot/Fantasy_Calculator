@@ -46,10 +46,10 @@ def site(tmp_path_factory, snap_file):
 # ------------------------------------------------------------------------------------------ the site
 def test_build_writes_every_file_with_nothing_left_to_fill_in(site):
     out, sizes = site
-    assert set(sizes) == {"index.html", "app.css", "plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js", "sw.js",
+    assert set(sizes) == {"index.html", "app.css", "plays.js", "moves.js", "trade.js", "sound.js", "court.js", "team.js", "app.js", "sw.js",
                           "manifest.webmanifest", "tc-pixel.ttf", "favicon.png", "apple-touch-icon.png", "icon-192.png",
                           "icon-512.png", "og-image.png", "snapshot.json"}
-    for name in ("index.html", "app.css", "app.js", "moves.js", "team.js", "sound.js", "court.js", "sw.js"):
+    for name in ("index.html", "app.css", "app.js", "moves.js", "trade.js", "team.js", "sound.js", "court.js", "sw.js"):
         text = (out / name).read_text(encoding="utf-8")
         for mark in ("__V__", "__NAME__", "__SHORT__", "__NIGHT__", "__GLYPH_", "__ART__", "__SITE__", "__SPRITES__",
                      "__VERSION__", "__SHELL__", "__SHOP__", "__API__", "__ESPN__", "__APP_URL__", "ZIGZAG0", "ZIGZAG1"):
@@ -76,15 +76,53 @@ def test_every_asset_is_versioned_and_kept_for_offline(site):
     page = (out / "index.html").read_text(encoding="utf-8")
     version = page.split('data-v="')[1].split('"')[0]
     assert len(version) == 10
-    for js in ("plays.js", "moves.js", "sound.js", "court.js", "team.js", "app.js"):
+    for js in ("plays.js", "moves.js", "trade.js", "sound.js", "court.js", "team.js", "app.js"):
         assert f'src="{js}?v={version}"' in page
     assert f'href="app.css?v={version}"' in page
     worker = (out / "sw.js").read_text(encoding="utf-8")
     shell = json.loads(worker.split("const SHELL = ")[1].split(";\n")[0])
     assert f'"{version}"' in worker
     assert {"./", "index.html", f"app.css?v={version}", f"app.js?v={version}", f"sound.js?v={version}", f"moves.js?v={version}",
-            f"team.js?v={version}", "tc-pixel.ttf", "icon-192.png"} <= set(shell)
-    assert "snapshot.json" not in shell                     # the day's numbers come from the network first
+            f"trade.js?v={version}", f"team.js?v={version}", "tc-pixel.ttf", "icon-192.png"} <= set(shell)
+    assert "snapshot.json" not in shell and "trade.json" not in shell      # the day's numbers come from the network first
+
+
+def test_the_trade_calculators_numbers_come_along_when_there_are_any(tmp_path, snap_file):
+    snap, out = tmp_path / "data" / "snapshot.json", tmp_path / "site"
+    snap.parent.mkdir()
+    snap.write_bytes(snap_file.read_bytes())
+    snap.with_name("trade.json").write_text('{"version":1}', encoding="utf-8")
+    assert "trade.json" in M.build(out, snap) and (out / "trade.json").read_text() == '{"version":1}'
+    snap.with_name("trade.json").unlink()                   # a league it can't work out: yesterday's file goes too
+    assert "trade.json" not in M.build(out, snap) and not (out / "trade.json").exists()
+
+
+@needs_node
+def test_the_days_numbers_are_kept_for_offline():
+    """The offline worker asks the network first for both of the day's files, and falls back on its own copy."""
+    code = """
+      const handlers = {}, kept = new Map();
+      let online = true;
+      const Answer = (body, ok = true) => ({ ok, body, clone: () => Answer(body, ok) });
+      globalThis.self = { addEventListener: (k, f) => { handlers[k] = f; }, location: { origin: "https://x.test" }, skipWaiting() {}, clients: { claim() {} }, registration: { scope: "https://x.test/app/" } };
+      globalThis.location = self.location;
+      globalThis.Response = { error: () => "failed" };
+      globalThis.caches = { open: async () => ({ put: async (k, r) => { kept.set(k, r.body); }, match: async (k) => (kept.has(k) ? Answer(kept.get(k)) : undefined), addAll: async () => {} }), keys: async () => [], match: async () => undefined, delete: async () => true };
+      globalThis.fetch = async (r) => { if (!online) throw new Error("offline"); return Answer("new " + new URL(r.url).pathname.split("/").pop()); };
+      require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8").replace("__SHELL__", "[]"));
+      const ask = (name) => new Promise((ok) => handlers.fetch({ request: { url: "https://x.test/app/" + name, method: "GET", mode: "cors", headers: new Map() }, respondWith: (p) => ok(p), waitUntil() {} })).then((r) => r.body || r);
+      (async () => {
+        const out = [await ask("snapshot.json"), await ask("trade.json")];
+        await new Promise((ok) => setTimeout(ok, 5));
+        online = false;
+        out.push(await ask("trade.json"), await ask("snapshot.json"));
+        kept.clear();
+        out.push(await ask("trade.json"));
+        process.stdout.write(JSON.stringify(out));
+      })();"""
+    r = subprocess.run([NODE, "-e", code, str(M.SRC / "sw.js")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == ["new snapshot.json", "new trade.json", "new trade.json", "new snapshot.json", "failed"]
 
 
 def test_the_same_sources_build_the_same_version(site, snap_file, tmp_path):
@@ -460,8 +498,8 @@ def test_every_button_on_the_team_tab_does_something():
 
 def test_the_app_only_reads_from_espn_and_never_asks_for_an_espn_login():
     """ESPN lets no other app make a move. This one reads public data, and links to ESPN's own page for the last tap."""
-    src = {f: (M.SRC / f).read_text(encoding="utf-8") for f in ("app.js", "team.js", "moves.js", "plays.js")}
-    assert all("fetch(" not in src[f] for f in ("team.js", "moves.js", "plays.js"))                  # everything goes through app.js
+    src = {f: (M.SRC / f).read_text(encoding="utf-8") for f in ("app.js", "team.js", "moves.js", "trade.js", "plays.js")}
+    assert all("fetch(" not in src[f] for f in src if f != "app.js")                                 # everything goes through app.js
     calls = [c.split(";\n")[0] for c in src["app.js"].split("fetch(ESPN_URL")[1:]]
     assert calls and all("method" not in c and "credentials" not in c for c in calls)
     for f, text in src.items():

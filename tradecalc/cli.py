@@ -422,17 +422,23 @@ def discord_cmd(post: bool = typer.Option(False, help="Post the week's preview t
                                                        "DISCORD_WEBHOOK_URL if this week's hasn't gone out yet."),
                 force: bool = typer.Option(False, help="With --post: post now even if already posted this week."),
                 preview: bool = typer.Option(False, help="Print the weekly post (JSON) instead of sending it.")):
-    """Discord bot: write the data the bot answers from (discord-bot/data/snapshot.json) and, with
-    --post, the weekly preview for the channel. Run it daily (the GitHub job does)."""
+    """Discord bot: write the data the bot answers from (discord-bot/data/snapshot.json), the numbers behind the
+    phone app's trade calculator (trade.json, next to it) and, with --post, the weekly preview for the channel.
+    Run it daily (the GitHub job does)."""
     import json
     import os
 
     from tradecalc import discord_bot as DB
+    from tradecalc import tradedata as TD
 
     st = _state()
     snap = DB.snapshot(st)
     path = DB.save(snap)
     typer.echo(f"Saved {path} (week {snap['current_week']}, {len(snap['odds'])} weeks of odds)")
+    trade = TD.trade_data(st, snap["as_of"])
+    TD.save(trade, DB.TRADE_PATH)
+    typer.echo(f"Saved {DB.TRADE_PATH} ({len(trade['players'])} players)" if trade else
+               "No numbers for the trade calculator: it doesn't cover this league's lineup rules.")
     if preview:
         typer.echo(json.dumps(DB.weekly_post(snap), indent=2, ensure_ascii=False))
     if not post:
