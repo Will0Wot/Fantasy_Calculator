@@ -87,7 +87,7 @@ def _fmt(v, kind="f2"):
 
 
 def engine_comparison(final: dict, box: dict) -> pd.DataFrame:
-    """The whole audit run twice on the same code: possession engine (final) vs the old per-minute engine."""
+    """The same tests with the possession engine (final) and with the old per-minute engine (October 2026's run)."""
     rows = []
     for label, good, get in METRICS:
         row = {"Metric": label, "Goal": _GOOD.get(good, "")}
@@ -187,13 +187,14 @@ prediction date. Then the predictions were compared with what really happened in
         if ch is not None:
             st.altair_chart(ch, width="stretch")
         if box:
-            with st.expander("The whole audit with the old per-minute engine (same code, same mock leagues)"):
+            with st.expander("The whole audit with the old per-minute engine (same tests, same mock leagues)"):
                 cmp_ = engine_comparison(final, box)
                 num = [c for c in cmp_.columns if c not in ("Metric", "Goal")]
                 st.dataframe(cmp_.style.format({c: lambda v: _fmt(v, "f3") for c in num}, na_rep="–"),
                              hide_index=True, width="stretch")
                 st.caption("Per-minute = the engine before the possession simulator, with no per-game projections "
-                           "in the season model. Everything else is identical.")
+                           f"in the season model, run on {box.get('run_on', '?')}. Possession = the model above, run on "
+                           f"{final.get('run_on', '?')}.")
     with t4:
         sw = _g(r, "season_model", "season_wins")
         if sw:

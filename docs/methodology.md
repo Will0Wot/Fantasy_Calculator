@@ -604,10 +604,11 @@ season (6,400–7,000 player-games each, 600 simulations, each engine built only
 | 2025-26 | 10.04 → **10.02** | 12.85 → 12.81 | −1.34 → −0.32 | 79.0% → 80.9% |
 
 Correlation with what happened is the same (0.63–0.68). With availability known in advance, player-weeks
-land inside the 80% range 79–82% of the time. The full audit, re-run on the same code with each engine
-(`docs/model_audit.md` §0), is better with the possession engine on most measures, including preseason league
-rankings (rank correlation 0.75 / 0.54 / 0.57 against 0.52 / 0.21 / 0.06). Speed: about 0.6 s per game
-for 5,000 simulations, and about a minute for every game left in a season at 300.
+land inside the 80% range 78–82% of the time. The full audit with each engine (`docs/model_audit.md` §0) is
+better with the possession engine on most measures, including weekly win chances and trade ranking. Before a
+season it ranks teams about as well as ESPN's own projections (rank correlation 0.55 / 0.26 / 0.17 against
+0.55 / 0.27 / 0.01). Speed: about 0.6 s per game for 5,000 simulations, and about a minute for every game left
+in a season at 300.
 
 ### 2A.5 From game simulations to fantasy projections (`sim/possession/forecast.py`)
 
@@ -688,8 +689,9 @@ percentile, $P(\text{1st})$, $P(\text{top 3})$, $P(\text{last})$, mean rank.
 **Out of sample by construction.** For test season $S \in \{2023\text{-}24, 2024\text{-}25, 2025\text{-}26\}$,
 engine parameters are fitted on $S-2, S-1$; the availability calibration, $\tau$ and $\rho$ were fitted on
 2022-23 only, which is before every test season, and $\beta$ on every season before $S$ (§1.7);
-every prediction uses only data dated before it. A leakage test overwrites all post-date box scores
-with 999 and checks projections are unchanged. Two settings of the league forecast (ESPN anchor,
+every prediction uses only data dated before it. One leakage test overwrites all post-date box scores
+with 999 and checks projections are unchanged; another checks that no play-by-play from after the date is
+returned. Two settings of the league forecast (ESPN anchor,
 ESPN games weight) were chosen on 2023-24, so for those two only 2024-25 and 2025-26 are fully held out.
 
 **Mock leagues.** 12 teams × 13 players, snake draft by ESPN's preseason projection (pick among best 3,
@@ -704,7 +706,9 @@ who appeared in their team's first 5 games, so a star injured on opening night s
 fixing it raised the preseason rank correlation on 2023-24 from 0.29 to 0.51 (ESPN's ranking: 0.55).
 (2) The season-model harness's free-agent pool only contained players who played later that season
 (a look-ahead that flattered free agents); removed. (3) The harness now applies ESPN's projected-games
-blend exactly as the live model does.
+blend exactly as the live model does. (4) Found in December 2026: with no play-by-play before opening day, the
+possession engine fell back to the tested season's saved counts, the whole season it was about to predict.
+Preseason results from October to December 2026 were too good because of it (`docs/model_audit.md` §12).
 
 | Test | Metric |
 |---|---|
